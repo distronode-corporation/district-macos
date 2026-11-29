@@ -122,13 +122,13 @@ final class SchedulingDeveloperSheetTests: SchedulingSheetSnapshotCase {
             let hook = try await Self.webhook(app, at: 0)
             return AnyView(SchedulingWebhookEditorSheet(model: Self.webhookModel(app, mode: .edit(hook))))
         }
-        // ⚠️ THE PATCH IS ANSWERED WITH THE RECORDED CREATE: the corpus records no
-        // `webhooks.patch` answer, and the create's row is the same webhook with its secret.
+        // ⚠️ THE PATCH IS ANSWERED WITH THE RECORDED NO-CONTENT BODY: `webhooks.patch` answers 204,
+        // which the catalog's `NO_CONTENT` rewrites to `{"ok":true,"data":{"ok":true}}`, and
+        // DistrictCore decodes it as `SchedulingNoContent`. An earlier version answered with the
+        // recorded create, which the app cannot read as a patch answer (#170).
         let saved: [FixtureTransport.Rule] = [
-            .scheduling("webhooks.patch", .fixture("mobile/district-scheduling-webhook-created.json")),
+            .scheduling("webhooks.patch", .fixture("mobile/district-scheduling-no-content.json")),
         ]
-        // ⚠️ THE APP DOES NOT READ THAT BODY AS A PATCH ANSWER: the end image shows the decode
-        // failure, not the saved notice (#170).
         try await sheetAndItsEnd("saved", rules: saved) { app in
             let hook = try await Self.webhook(app, at: 0)
             let model = Self.webhookModel(app, mode: .edit(hook))
