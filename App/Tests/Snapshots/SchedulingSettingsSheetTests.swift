@@ -9,8 +9,9 @@ import XCTest
 /// recorded read its tab hands it.
 ///
 /// ⚠️ BRANDING, PROFILE AND NOTIFICATIONS ARE TALLER THAN THE SHEET, and their refusal and outcome
-/// lines sit below its fold, so those images show the form as it stood when the save answered:
-/// the edited field, and the values the service echoed back.
+/// lines sit below its fold, so those states are drawn twice: the form as it stood when the save
+/// answered (the edited field, and the values the service echoed back), and scrolled to its end
+/// (`-end`), where the refusal or outcome line is.
 final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
     // MARK: - Branding
 
@@ -18,13 +19,15 @@ final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
         try await sheetInBothLanguages("loaded") { app in
             try await AnyView(SchedulingBrandingSheet(model: Self.branding(app)) {})
         }
+        // ⚠️ NOT DRAWN AT ITS END: the refusal is the privacy link's own line, mid-form, below
+        // this image's fold and above the end's top edge (CI run 46275856922).
         try await sheet("refused") { app in
             let model = try await Self.branding(app)
             model.editPrivacyUrl("privacy page")
             await model.save()
             return AnyView(SchedulingBrandingSheet(model: model) {})
         }
-        try await sheet("failed", rules: [Self.failing("settings.branding.patch")]) { app in
+        try await sheetAndItsEnd("failed", rules: [Self.failing("settings.branding.patch")]) { app in
             let model = try await Self.branding(app)
             model.editBusinessName("Contract Agency Inc.")
             await model.save()
@@ -33,7 +36,7 @@ final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
         let saved: [FixtureTransport.Rule] = [
             .scheduling("settings.branding.patch", .fixture("mobile/district-scheduling-branding.json")),
         ]
-        try await sheet("saved", rules: saved) { app in
+        try await sheetAndItsEnd("saved", rules: saved) { app in
             let model = try await Self.branding(app)
             await model.save()
             return AnyView(SchedulingBrandingSheet(model: model) {})
@@ -83,13 +86,13 @@ final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
         try await sheetInBothLanguages("loaded") { app in
             try await AnyView(SchedulingProfileSheet(model: Self.profile(app)) {})
         }
-        try await sheet("no-name") { app in
+        try await sheetAndItsEnd("no-name") { app in
             let model = try await Self.profile(app)
             model.editName(" ")
             await model.save()
             return AnyView(SchedulingProfileSheet(model: model) {})
         }
-        try await sheet("failed", rules: [Self.failing("me.patch")]) { app in
+        try await sheetAndItsEnd("failed", rules: [Self.failing("me.patch")]) { app in
             let model = try await Self.profile(app)
             model.editTimeFormat("12h")
             await model.save()
@@ -98,7 +101,7 @@ final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
         let saved: [FixtureTransport.Rule] = [
             .scheduling("me.patch", .fixture("mobile/district-scheduling-me.json")),
         ]
-        try await sheet("saved", rules: saved) { app in
+        try await sheetAndItsEnd("saved", rules: saved) { app in
             let model = try await Self.profile(app)
             await model.save()
             return AnyView(SchedulingProfileSheet(model: model) {})
@@ -111,7 +114,7 @@ final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
         try await sheetInBothLanguages("loaded") { app in
             try await AnyView(SchedulingNotificationsSheet(model: Self.notifications(app)) {})
         }
-        try await sheet("failed", rules: [Self.failing("me.patch")]) { app in
+        try await sheetAndItsEnd("failed", rules: [Self.failing("me.patch")]) { app in
             let model = try await Self.notifications(app)
             model.editReschedule(true)
             await model.save()
@@ -120,7 +123,7 @@ final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
         let saved: [FixtureTransport.Rule] = [
             .scheduling("me.patch", .fixture("mobile/district-scheduling-me.json")),
         ]
-        try await sheet("saved", rules: saved) { app in
+        try await sheetAndItsEnd("saved", rules: saved) { app in
             let model = try await Self.notifications(app)
             await model.save()
             return AnyView(SchedulingNotificationsSheet(model: model) {})

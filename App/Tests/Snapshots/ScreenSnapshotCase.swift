@@ -100,17 +100,30 @@ class ScreenSnapshotCase: XCTestCase {
 
     /// Draw whatever `build` returns (a sheet, a single screen) in a window of `size`, signed in
     /// and answered by `rules`, and compare it with its reference image.
+    ///
+    /// `scrolledToEnd` draws every scroll view that holds more than it shows scrolled to its end,
+    /// for a state whose proof (an outcome or refusal line) sits below a sheet's fold (#134).
     func assertView(
         _ name: String,
         rules: [FixtureTransport.Rule],
         locale: L10nLocale = .en,
         size: CGSize,
+        scrolledToEnd: Bool = false,
         file: StaticString = #filePath,
         testName: String = #function,
         line: UInt = #line,
         build: (SignedInApp) async throws -> AnyView
     ) async throws {
-        let image = try await drawn(name, rules: rules, locale: locale, size: size, build: build)
+        let image = try await drawn(
+            name,
+            rules: rules,
+            locale: locale,
+            size: size,
+            scrolledToEnd: scrolledToEnd,
+            file: file,
+            line: line,
+            build: build
+        )
         compare(image, named: name, file: file, testName: testName, line: line)
     }
 
@@ -143,6 +156,9 @@ class ScreenSnapshotCase: XCTestCase {
         rules: [FixtureTransport.Rule],
         locale: L10nLocale,
         size: CGSize,
+        scrolledToEnd: Bool = false,
+        file: StaticString = #filePath,
+        line: UInt = #line,
         build: (SignedInApp) async throws -> AnyView
     ) async throws -> NSImage {
         L10nRuntime.locale = locale
@@ -159,7 +175,27 @@ class ScreenSnapshotCase: XCTestCase {
         if !unanswered.isEmpty {
             print("SNAPSHOT-UNANSWERED \(Self.suite(self)).\(name): \(unanswered.joined(separator: ", "))")
         }
-        return try await steadyFrame(size: size, name: name)
+        guard scrolledToEnd else {
+            return try await steadyFrame(size: size, name: name)
+        }
+        let scrolled = window?.contentView.map { Self.scrollToEnd(in: $0) } ?? []
+        XCTAssertFalse(
+            scrolled.isEmpty,
+            "\(name): nothing overflowed, so there was no end to scroll to",
+            file: file,
+            line: line
+        )
+        let image = try await steadyFrame(size: size, name: name)
+        // ⛔ STILL AT THE END WHEN DRAWN: a scroll view that went back to its top would draw the
+        // fold this state exists to look under, and the image would pass as the old one.
+        for scroll in scrolled where !Self.isAtEnd(scroll) {
+            XCTFail(
+                "\(name): drawn at \(scroll.contentView.documentVisibleRect), not the end of its content",
+                file: file,
+                line: line
+            )
+        }
+        return image
     }
 
     /// The window drawn once three drawings in a row, 200 ms apart, are pixel for pixel the same,
@@ -366,5 +402,42 @@ class ScreenSnapshotCase: XCTestCase {
             manager.fileExists(atPath: source.path)
         else { return }
         try? manager.copyItem(at: source, to: target)
+    }
+}
+
+/// Scrolling a drawn window to its end, for ``ScreenSnapshotCase/assertView`` with
+/// `scrolledToEnd` (#134).
+extension ScreenSnapshotCase {
+    /// Scroll every scroll view under `root` that holds more than it shows to its end (the
+    /// bottom of its content), and return those scroll views.
+    ///
+    /// ⚠️ THE SAME TEST FOR "AT THE END" AS `testAThreadOpensAtItsNewestMessage`, for a flipped
+    /// document (SwiftUI's) and an unflipped one.
+    static func scrollToEnd(in root: NSView) -> [NSScrollView] {
+        let overflowing = Self.allScrollViews(in: root).filter { scroll in
+            (scroll.documentView?.bounds.height ?? 0) > scroll.contentView.bounds.height + 1
+        }
+        for scroll in overflowing {
+            guard let document = scroll.documentView else { continue }
+            let clip = scroll.contentView
+            let end = document.isFlipped ? document.bounds.maxY - clip.bounds.height : document.bounds.minY
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: end))
+            scroll.reflectScrolledClipView(clip)
+        }
+        root.layoutSubtreeIfNeeded()
+        return overflowing
+    }
+
+    static func isAtEnd(_ scroll: NSScrollView) -> Bool {
+        guard let document = scroll.documentView else { return false }
+        let visible = scroll.contentView.documentVisibleRect
+        return document.isFlipped
+            ? visible.maxY >= document.bounds.maxY - 1
+            : visible.minY <= document.bounds.minY + 1
+    }
+
+    static func allScrollViews(in view: NSView) -> [NSScrollView] {
+        let own = (view as? NSScrollView).map { [$0] } ?? []
+        return own + view.subviews.flatMap { allScrollViews(in: $0) }
     }
 }

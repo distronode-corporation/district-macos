@@ -12,7 +12,8 @@ import XCTest
 /// recorded answer and the reveal is built from what the model kept.
 ///
 /// ⚠️ THE WEBHOOK EDITOR'S OUTCOME LINE SITS UNDER ITS 26 SWITCHES, below the sheet's fold, so its
-/// failed and saved images show the form as it stood when the write answered.
+/// failed and saved states are drawn twice: the form as it stood when the write answered, and
+/// scrolled to its end (`-end`), where the outcome line is.
 final class SchedulingDeveloperSheetTests: SchedulingSheetSnapshotCase {
     // MARK: - API key
 
@@ -71,7 +72,7 @@ final class SchedulingDeveloperSheetTests: SchedulingSheetSnapshotCase {
             await model.submit()
             return AnyView(SchedulingWebhookEditorSheet(model: model))
         }
-        try await sheet("failed", rules: [Self.failing("webhooks.create")]) { app in
+        try await sheetAndItsEnd("failed", rules: [Self.failing("webhooks.create")]) { app in
             let model = Self.webhookModel(app, mode: .create)
             model.draft.url = "https://hooks.contract.test/bookings"
             model.draft.events = [.bookingCreated, .bookingCancelled]
@@ -126,7 +127,9 @@ final class SchedulingDeveloperSheetTests: SchedulingSheetSnapshotCase {
         let saved: [FixtureTransport.Rule] = [
             .scheduling("webhooks.patch", .fixture("mobile/district-scheduling-webhook-created.json")),
         ]
-        try await sheet("saved", rules: saved) { app in
+        // ⚠️ THE APP DOES NOT READ THAT BODY AS A PATCH ANSWER: the end image shows the decode
+        // failure, not the saved notice (#170).
+        try await sheetAndItsEnd("saved", rules: saved) { app in
             let hook = try await Self.webhook(app, at: 0)
             let model = Self.webhookModel(app, mode: .edit(hook))
             await model.submit()
