@@ -129,9 +129,11 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
   `district-contact-confirm-unblock`. Nothing a user sees or hears changes.
 - CI: the public hygiene check for issue and pull request text is pinned to v1.4.0 (#105, #106),
   and four GitHub Actions take their minor updates (#108).
-- DistrictCore `exactVersion` 8.6.0 (from 8.3.0). 8.4.2 brings account deletion and 8.5.0 the
-  two-step verification settings; the rest of 8.4 to 8.6 is additive. swift-asn1 stays 1.7.3,
-  which 8.6.0's `Package.resolved` records too. ⚠️ 8.6.0 resolves the Studio's Integrations link
+- DistrictCore `exactVersion` 9.0.1 (from 8.3.0). 8.4.2 brings account deletion, 8.5.0 the
+  two-step verification settings, 9.0.0 the sign-in fixes, and 9.0.1 the
+  `assurance_config_stale` error message and a stricter base64url decoder (with swift-crypto
+  5.1.2 through the core's exact pin); the rest is additive. swift-asn1 stays 1.7.3, which
+  9.0.1's `Package.resolved` records too. ⚠️ 8.6.0 resolves the Studio's Integrations link
   (`/dashboard/district/studio/integrations`) to a Studio destination, for an app that draws that
   screen; this one does not, so `AppLinkRouting.outcome(for:)` keeps sending it to the browser,
   as before (`test_MAC_STUDIOLINK_05`).

@@ -17,9 +17,6 @@ discuss an item or to propose a new one.
   warnings) and the repeatable build are merged and listed under `[Unreleased]` in
   [CHANGELOG.md](CHANGELOG.md). The plan is to ship them in the next release, on Releases,
   Homebrew and the Mac App Store.
-- **DistrictCore 9.0.0.** One open pull request moves the app to the shared core's 9.0.0 release,
-  with its sign-in fixes and the server's updated contracts
-  ([#119](https://github.com/distronode-corporation/district-macos/pull/119)).
 - **A serialised keychain token store.** `KeychainTokenStore` does not yet serialise its
   operations, which the shared core's `TokenStore` contract requires, so two writes can reach
   the keychain out of order. The plan is to put one serialisation around every member
