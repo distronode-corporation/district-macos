@@ -178,7 +178,7 @@ class ScreenSnapshotCase: XCTestCase {
         guard scrolledToEnd else {
             return try await steadyFrame(size: size, name: name)
         }
-        let scrolled = scrollToEnd()
+        let scrolled = window?.contentView.map { Self.scrollToEnd(in: $0) } ?? []
         XCTAssertFalse(
             scrolled.isEmpty,
             "\(name): nothing overflowed, so there was no end to scroll to",
@@ -196,40 +196,6 @@ class ScreenSnapshotCase: XCTestCase {
             )
         }
         return image
-    }
-
-    /// Scroll every scroll view in the window that holds more than it shows to its end (the
-    /// bottom of its content), and return those scroll views.
-    ///
-    /// ⚠️ THE SAME TEST FOR "AT THE END" AS `testAThreadOpensAtItsNewestMessage`, for a flipped
-    /// document (SwiftUI's) and an unflipped one.
-    private func scrollToEnd() -> [NSScrollView] {
-        guard let root = window?.contentView else { return [] }
-        let overflowing = Self.scrollViews(in: root).filter { scroll in
-            (scroll.documentView?.bounds.height ?? 0) > scroll.contentView.bounds.height + 1
-        }
-        for scroll in overflowing {
-            guard let document = scroll.documentView else { continue }
-            let clip = scroll.contentView
-            let end = document.isFlipped ? document.bounds.maxY - clip.bounds.height : document.bounds.minY
-            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: end))
-            scroll.reflectScrolledClipView(clip)
-        }
-        root.layoutSubtreeIfNeeded()
-        return overflowing
-    }
-
-    private static func isAtEnd(_ scroll: NSScrollView) -> Bool {
-        guard let document = scroll.documentView else { return false }
-        let visible = scroll.contentView.documentVisibleRect
-        return document.isFlipped
-            ? visible.maxY >= document.bounds.maxY - 1
-            : visible.minY <= document.bounds.minY + 1
-    }
-
-    private static func scrollViews(in view: NSView) -> [NSScrollView] {
-        let own = (view as? NSScrollView).map { [$0] } ?? []
-        return own + view.subviews.flatMap { scrollViews(in: $0) }
     }
 
     /// The window drawn once three drawings in a row, 200 ms apart, are pixel for pixel the same,
@@ -436,5 +402,42 @@ class ScreenSnapshotCase: XCTestCase {
             manager.fileExists(atPath: source.path)
         else { return }
         try? manager.copyItem(at: source, to: target)
+    }
+}
+
+/// Scrolling a drawn window to its end, for ``ScreenSnapshotCase/assertView`` with
+/// `scrolledToEnd` (#134).
+extension ScreenSnapshotCase {
+    /// Scroll every scroll view under `root` that holds more than it shows to its end (the
+    /// bottom of its content), and return those scroll views.
+    ///
+    /// ⚠️ THE SAME TEST FOR "AT THE END" AS `testAThreadOpensAtItsNewestMessage`, for a flipped
+    /// document (SwiftUI's) and an unflipped one.
+    static func scrollToEnd(in root: NSView) -> [NSScrollView] {
+        let overflowing = Self.allScrollViews(in: root).filter { scroll in
+            (scroll.documentView?.bounds.height ?? 0) > scroll.contentView.bounds.height + 1
+        }
+        for scroll in overflowing {
+            guard let document = scroll.documentView else { continue }
+            let clip = scroll.contentView
+            let end = document.isFlipped ? document.bounds.maxY - clip.bounds.height : document.bounds.minY
+            clip.scroll(to: NSPoint(x: clip.bounds.minX, y: end))
+            scroll.reflectScrolledClipView(clip)
+        }
+        root.layoutSubtreeIfNeeded()
+        return overflowing
+    }
+
+    static func isAtEnd(_ scroll: NSScrollView) -> Bool {
+        guard let document = scroll.documentView else { return false }
+        let visible = scroll.contentView.documentVisibleRect
+        return document.isFlipped
+            ? visible.maxY >= document.bounds.maxY - 1
+            : visible.minY <= document.bounds.minY + 1
+    }
+
+    static func allScrollViews(in view: NSView) -> [NSScrollView] {
+        let own = (view as? NSScrollView).map { [$0] } ?? []
+        return own + view.subviews.flatMap { allScrollViews(in: $0) }
     }
 }
