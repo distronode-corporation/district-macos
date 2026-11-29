@@ -127,6 +127,8 @@ final class SchedulingDeveloperSheetTests: SchedulingSheetSnapshotCase {
         let saved: [FixtureTransport.Rule] = [
             .scheduling("webhooks.patch", .fixture("mobile/district-scheduling-webhook-created.json")),
         ]
+        // ⚠️ THE APP DOES NOT READ THAT BODY AS A PATCH ANSWER: the end image shows the decode
+        // failure, not the saved notice (#170).
         try await sheetAndItsEnd("saved", rules: saved) { app in
             let hook = try await Self.webhook(app, at: 0)
             let model = Self.webhookModel(app, mode: .edit(hook))

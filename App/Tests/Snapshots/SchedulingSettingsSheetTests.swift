@@ -19,7 +19,9 @@ final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
         try await sheetInBothLanguages("loaded") { app in
             try await AnyView(SchedulingBrandingSheet(model: Self.branding(app)) {})
         }
-        try await sheetAndItsEnd("refused") { app in
+        // ⚠️ NOT DRAWN AT ITS END: the refusal is the privacy link's own line, mid-form, below
+        // this image's fold and above the end's top edge (CI run 46275856922).
+        try await sheet("refused") { app in
             let model = try await Self.branding(app)
             model.editPrivacyUrl("privacy page")
             await model.save()
