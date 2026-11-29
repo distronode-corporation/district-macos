@@ -7,9 +7,11 @@ import XCTest
 /// reading its own copy of the recorded rules and overrides when it opens.
 ///
 /// ⚠️ THE ADD-A-DAY-OFF FORM IS NOT DRAWN: it is a sheet the days-off sheet presents over
-/// itself, private to it, which a window drawn in-process does not show. Nor is the week's
-/// failed save: its line sits under all seven days, below the sheet's fold, and a failed save
-/// reads the rules again, so the image would be the loaded week.
+/// itself, private to it, which a window drawn in-process does not show.
+///
+/// ⚠️ THE WEEK'S FAILED SAVE IS DRAWN SCROLLED TO ITS END: its line sits under all seven days,
+/// below the sheet's fold, and a failed save reads the rules again, so the form above it is the
+/// loaded week and only the line tells the two apart (#134).
 final class SchedulingHoursSheetTests: SchedulingSheetSnapshotCase {
     /// ⚠️ THE OPERATOR'S DAY, PINNED before the two recorded overrides (24 and 25 September
     /// 2026), so both are upcoming on every run.
@@ -34,6 +36,19 @@ final class SchedulingHoursSheetTests: SchedulingSheetSnapshotCase {
         }
         try await sheet("load-failed", rules: [Self.failing("availability.rules.list")]) { app in
             AnyView(SchedulingAvailabilityRulesSheet(model: Self.rules(app)))
+        }
+        // The recorded workspace-wide Wednesday (10:30 to 15:00) moved to end at 16:00, so the
+        // save is one patch, which fails.
+        let patchFails = [Self.failing("availability.rules.patch")]
+        try await sheet("save-failed-end", rules: patchFails, scrolledToEnd: true) { app in
+            let model = Self.rules(app)
+            afterLoad(!model.stored.isEmpty) {
+                if let row = model.week.firstIndex(where: { !$0.isEmpty }), let range = model.week[row].first {
+                    model.setEnd("16:00", for: range.id, inRow: row)
+                    await model.save()
+                }
+            }
+            return AnyView(SchedulingAvailabilityRulesSheet(model: model))
         }
     }
 

@@ -24,11 +24,13 @@ class SchedulingSheetSnapshotCase: ScreenSnapshotCase {
     static let sheetSize = CGSize(width: 520, height: MacSheetFit.height(600))
 
     /// Draw the sheet `build` returns, answered by `rules` first and then by every recorded
-    /// read (``ScreenRules/loaded``).
+    /// read (``ScreenRules/loaded``). `scrolledToEnd` draws it scrolled to its end, for an
+    /// outcome line below the sheet's fold.
     func sheet(
         _ name: String,
         rules: [FixtureTransport.Rule] = [],
         locale: L10nLocale = .en,
+        scrolledToEnd: Bool = false,
         file: StaticString = #filePath,
         testName: String = #function,
         line: UInt = #line,
@@ -39,6 +41,7 @@ class SchedulingSheetSnapshotCase: ScreenSnapshotCase {
             rules: rules,
             locale: locale,
             size: Self.sheetSize,
+            scrolledToEnd: scrolledToEnd,
             file: file,
             testName: testName,
             line: line,
@@ -53,6 +56,7 @@ class SchedulingSheetSnapshotCase: ScreenSnapshotCase {
         rules: [FixtureTransport.Rule] = [],
         locale: L10nLocale = .en,
         size: CGSize,
+        scrolledToEnd: Bool = false,
         file: StaticString = #filePath,
         testName: String = #function,
         line: UInt = #line,
@@ -64,6 +68,7 @@ class SchedulingSheetSnapshotCase: ScreenSnapshotCase {
             rules: rules + ScreenRules.loaded,
             locale: locale,
             size: size,
+            scrolledToEnd: scrolledToEnd,
             file: file,
             testName: testName,
             line: line
@@ -145,6 +150,28 @@ class SchedulingSheetSnapshotCase: ScreenSnapshotCase {
         let box = WindowBox()
         probe = box
         return box
+    }
+
+    /// The same state drawn twice: at the sheet's top as `<name>`, with the edited form, and
+    /// scrolled to its end as `<name>-end`, with the outcome line under the form (#134).
+    func sheetAndItsEnd(
+        _ name: String,
+        rules: [FixtureTransport.Rule] = [],
+        file: StaticString = #filePath,
+        testName: String = #function,
+        line: UInt = #line,
+        build: (SignedInApp) async throws -> AnyView
+    ) async throws {
+        try await sheet(name, rules: rules, file: file, testName: testName, line: line, build: build)
+        try await sheet(
+            "\(name)-end",
+            rules: rules,
+            scrolledToEnd: true,
+            file: file,
+            testName: testName,
+            line: line,
+            build: build
+        )
     }
 
     /// The same state in English (`<name>-en`) and Canadian French (`<name>-fr`).
