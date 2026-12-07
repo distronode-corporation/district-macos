@@ -33,6 +33,8 @@ final class FixtureTransport: HTTPTransport, @unchecked Sendable {
         /// A fixture with its rows taken out: every list of objects in it, at the top or one
         /// level down (`data.items`), made empty, and every `total` and `count` made 0. The
         /// service's own answer for a tenant with nothing in it yet, where it records none.
+        /// Other scalars keep their recorded values, so a route whose answer is mostly scalars
+        /// is answered with the service's own new-workspace recording instead (`ScreenRules.empty`).
         case emptied(String)
     }
 

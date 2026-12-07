@@ -133,6 +133,10 @@ enum ScreenRules {
                 body["metrics"] = metrics.mapValues { $0 is NSNumber ? 0 as Any : $0 }
             }
         }),
+        // ⚠️ ANALYTICS IS MOSTLY SCALARS, which `.emptied` keeps, so it gets the service's own
+        // recording for a new workspace instead: every metric and the call-volume delta 0, the
+        // week's days with no calls (#151).
+        .get("\(api)/analytics", .fixture("mobile/district-analytics-new-workspace.json")),
     ] + loaded.dropFirst(workspaces.count).map { rule in
         guard case let .fixture(name) = rule.reply, !kept.contains(name) else { return rule }
         return FixtureTransport.Rule(method: rule.method, pattern: rule.pattern, op: rule.op, reply: .emptied(name))
