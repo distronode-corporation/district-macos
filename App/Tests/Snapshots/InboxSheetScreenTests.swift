@@ -200,6 +200,49 @@ final class InboxSheetScreenTests: ScreenSnapshotCase {
         }
     }
 
+    /// The report after Report is pressed (#130): the service's confirmation, and its refusal.
+    func testReportSubmitted() async throws {
+        let created: [FixtureTransport.Rule] = [
+            FixtureTransport.Rule(
+                method: .post,
+                pattern: "/api/district/support/requests",
+                reply: .fixture("mobile/district-support-request-create.json")
+            ),
+        ]
+        for locale in [L10nLocale.en, .frCA] {
+            try await assertView(
+                Self.named("sent", locale),
+                rules: created + ScreenRules.loaded,
+                locale: locale,
+                size: Self.reportSize
+            ) { app in
+                await Self.submittedReport(app)
+            }
+        }
+        let refused: [FixtureTransport.Rule] = [
+            FixtureTransport.Rule(method: .post, pattern: "/api/district/support/requests", reply: .status(500)),
+        ]
+        try await assertView("refused-en", rules: refused + ScreenRules.loaded, size: Self.reportSize) { app in
+            await Self.submittedReport(app)
+        }
+    }
+
+    /// A call reported with a note, its answer already in.
+    private static func submittedReport(_ app: SignedInApp) async -> AnyView {
+        let model = ReportContentModel(
+            container: app.container,
+            workspaceId: app.workspaceId,
+            target: .call(callId: "call_contract_answered")
+        )
+        await model.submit(note: "The caller was abusive.")
+        if case .sending = model.state {
+            XCTFail("the report never answered")
+        }
+        return AnyView(ReportSheet(model: model)
+            .macSheetSize(width: reportSize.width, height: reportSize.height)
+            .sheetPage().districtTheme())
+    }
+
     private static func report(_ app: SignedInApp, target: ReportTarget) -> AnyView {
         AnyView(ReportSheet(container: app.container, workspaceId: app.workspaceId, target: target)
             .macSheetSize(width: reportSize.width, height: reportSize.height)
