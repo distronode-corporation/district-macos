@@ -64,9 +64,14 @@ struct SetupWizardView: View {
                     VStack(alignment: .leading, spacing: DistrictSpacing.section) {
                         content
                     }
-                    .id(Self.top)
                     .padding(DistrictSpacing.gutter)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    // ⛔ THE ID GOES ON THE PADDED CONTENT, whose top is the scroll view's top.
+                    // On the bare stack it named a point `gutter` below that, so a step taller
+                    // than the sheet by less than the gutter was scrolled up by the overflow, and
+                    // a taller one by the whole gutter, depending on whether the scroll landed
+                    // after the new step's layout (#164).
+                    .id(Self.top)
                 }
                 // ⚠️ A NEW STEP OPENS AT ITS TOP, not wherever the last one was scrolled to.
                 .onChange(of: model.active) { proxy.scrollTo(Self.top, anchor: .top) }

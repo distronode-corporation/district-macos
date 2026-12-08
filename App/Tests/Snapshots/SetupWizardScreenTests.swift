@@ -37,6 +37,53 @@ final class SetupWizardScreenTests: ScreenSnapshotCase {
         try await step(.golive)
     }
 
+    /// A new step opens at the top of its content, with nothing above it hidden (#164). The
+    /// sheet is short so every step overflows it by more than the content's padding: a scroll
+    /// to a point inside the padding lands there rather than being clamped back to the top,
+    /// which is how the receptionist step, a few points taller than the sheet, was drawn 7
+    /// points up on one run and at its top on the next.
+    func testANewStepOpensAtTheTopOfItsContent() async throws {
+        var wizard: SetupWizardModel?
+        let root = try await settledView(
+            rules: [Self.setup(openingOn: .receptionist)] + ScreenRules.loaded,
+            size: CGSize(width: 640, height: 360)
+        ) { app in
+            let model = Self.model(app)
+            wizard = model
+            return AnyView(SetupWizardView(model: model, container: app.container, onClose: {}))
+        }
+        let model = try XCTUnwrap(wizard)
+        XCTAssertEqual(model.active, .receptionist)
+        let scroll = try XCTUnwrap(
+            Self.allScrollViews(in: root)
+                .filter { ($0.documentView?.bounds.height ?? 0) > $0.contentView.bounds.height + 1 }
+                .max { ($0.documentView?.bounds.height ?? 0) < ($1.documentView?.bounds.height ?? 0) },
+            "the step did not overflow the sheet, so this test proves nothing"
+        )
+        let document = try XCTUnwrap(scroll.documentView)
+        let clip = scroll.contentView
+        let topEdge = { (rect: NSRect) in document.isFlipped ? rect.minY : document.bounds.maxY - rect.maxY }
+        XCTAssertEqual(topEdge(clip.documentVisibleRect), 0, accuracy: 0.5, "the first step opened scrolled down")
+
+        // Scrolled to the end, then back a step: the step before opens at its top.
+        _ = Self.scrollToEnd(in: root)
+        XCTAssertGreaterThan(
+            topEdge(clip.documentVisibleRect),
+            0,
+            "the step did not scroll, so this test proves nothing"
+        )
+        model.back()
+        await waitUntil(state: "on \(model.active)") { model.active == .number }
+        try? await Task.sleep(for: .milliseconds(400))
+        root.layoutSubtreeIfNeeded()
+        XCTAssertEqual(
+            topEdge(clip.documentVisibleRect),
+            0,
+            accuracy: 0.5,
+            "the step before opened \(topEdge(clip.documentVisibleRect)) points down from its top"
+        )
+    }
+
     func testFailed() async throws {
         try await assertView("failed-en", rules: ScreenRules.failing, size: Self.sheet) { app in
             Self.wizard(app)
@@ -75,10 +122,14 @@ final class SetupWizardScreenTests: ScreenSnapshotCase {
     /// ⛔ ITS OWN, EMPTY DRAFT STORE. The wizard restores step 1's unsaved draft per workspace
     /// over the service's answer, and the standard defaults can hold one another test saved.
     private static func wizard(_ app: SignedInApp) -> AnyView {
+        AnyView(SetupWizardView(model: model(app), container: app.container, onClose: {}))
+    }
+
+    private static func model(_ app: SignedInApp) -> SetupWizardModel {
         let workspaces = app.container.workspaces
         let workspaceId = app.workspaceId
         let suite = "snapshots.setup.\(UUID().uuidString)"
-        let model = SetupWizardModel(
+        return SetupWizardModel(
             repository: SetupWizardRepository(client: app.container.api),
             workspaceId: workspaceId,
             workspaceName: "Zulu Agency",
@@ -86,7 +137,6 @@ final class SetupWizardScreenTests: ScreenSnapshotCase {
             personaLanguage: { try? await workspaces.config(workspaceId: workspaceId).get().aiPersona?.language },
             storefront: { nil }
         )
-        return AnyView(SetupWizardView(model: model, container: app.container, onClose: {}))
     }
 
     /// The recorded setup state with every step before `open` done and the rest `todo`.
