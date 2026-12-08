@@ -19,7 +19,7 @@ struct DialerCountryPicker: View {
     let selected: String?
     let onPick: (String) -> Void
 
-    @State private var query = ""
+    @State private var query: String
     /// The highlighted row, as a ``Row/id``: the same country can be listed twice (Suggested
     /// and All), and only one of the two rows is highlighted.
     @State private var highlighted: String?
@@ -29,6 +29,16 @@ struct DialerCountryPicker: View {
 
     private var colors: DistrictColors {
         .resolve(colorScheme)
+    }
+
+    /// - Parameter query: the search the picker opens with. The app always opens it empty; a
+    ///   snapshot test opens it on a search and on a search with no match, which only typing
+    ///   could otherwise reach (#135).
+    init(home: String?, selected: String?, query: String = "", onPick: @escaping (String) -> Void) {
+        self.home = home
+        self.selected = selected
+        self.onPick = onPick
+        _query = State(initialValue: query)
     }
 
     /// One row of the list: a country under a section.
