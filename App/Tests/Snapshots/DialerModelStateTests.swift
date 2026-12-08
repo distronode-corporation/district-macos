@@ -71,6 +71,58 @@ final class DialerModelStateTests: XCTestCase {
         XCTAssertNil(model.call)
     }
 
+    // MARK: - The dial's refusals
+
+    /// ⛔ EACH REFUSAL SHOWS THE SERVICE'S OWN SENTENCE, places nothing and releases the claim
+    /// (#142). The microphone is granted, so the press reaches the dial request; the service
+    /// refuses it, so no call engine is ever started.
+    func testEachDialRefusalShowsTheServicesSentence() async {
+        let refusals = [
+            Refusal(name: "dnc", status: 403, sentence: "This number has opted out of calls from this workspace"),
+            Refusal(name: "subscription", status: 402, sentence: "This workspace's subscription is not active."),
+            Refusal(name: "dormant", status: 403, sentence: "This workspace has not sent anything for 100 days"),
+        ]
+        for refusal in refusals {
+            let (name, status, sentence) = (refusal.name, refusal.status, refusal.sentence)
+            let rules: [FixtureTransport.Rule] = [
+                FixtureTransport.Rule(
+                    method: .post,
+                    pattern: "/api/district/calls/dial",
+                    reply: .recorded("mobile/district-dial-\(name).json", status: status)
+                ),
+            ] + ScreenRules.loaded
+            let transport = FixtureTransport(rules: rules)
+            let defaults = UserDefaults(suiteName: "dialer.\(UUID().uuidString)") ?? .standard
+            let app = await ScreenSnapshotCase.SignedInApp(
+                transport: transport,
+                defaults: defaults,
+                microphone: FakeMicrophoneAccess(status: .granted)
+            )
+            let model = DialerModel(container: app.container, workspaceId: app.workspaceId, role: .agency)
+            model.onEntryChange("+1 416 555 1234")
+            model.placeCall()
+            let state = { "\(name): \(String(describing: model.refusal)) \(transport.sentRequests)" }
+            await waitUntil(timeout: 5, state: state()) {
+                model.refusal != nil && !model.placing && model.call == nil
+            }
+            XCTAssertEqual(transport.sentRequests.filter { $0 == "POST /api/district/calls/dial" }.count, 1, name)
+            XCTAssertTrue(
+                model.refusal?.message.hasPrefix(sentence) == true,
+                "\(name): \(String(describing: model.refusal?.message))"
+            )
+            XCTAssertNil(model.call, name)
+            XCTAssertFalse(model.calls.hasLiveCall, name)
+        }
+    }
+
+    /// One recorded dial refusal: its fixture, the status the service sends it with, and the
+    /// start of its sentence.
+    private struct Refusal {
+        let name: String
+        let status: Int
+        let sentence: String
+    }
+
     func testAReadOnlyRoleCannotPlaceACall() async {
         let (model, _) = await model(ScreenRules.loaded, role: nil)
         XCTAssertFalse(model.canDial)

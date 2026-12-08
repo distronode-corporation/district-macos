@@ -20,6 +20,9 @@ final class FixtureTransport: HTTPTransport, @unchecked Sendable {
         case edited(String, @Sendable (inout [String: Any]) -> Void)
         /// A literal JSON body.
         case json(String)
+        /// A file under `contracts/` sent with `status`, for a refusal the service records as a
+        /// body and classifies by its status (the dial's do-not-call is a 403).
+        case recorded(String, status: Int)
         /// A status with the service's error envelope and its generic code for that class of
         /// status (`server_error` for a 5xx, `invalid_request` for a 4xx, both codes from
         /// `contracts/i18n/api-errors.json`).
@@ -133,6 +136,12 @@ final class FixtureTransport: HTTPTransport, @unchecked Sendable {
             return try ok(JSONSerialization.data(withJSONObject: emptied(value, depth: 0), options: [.sortedKeys]))
         case let .fixture(name):
             return try ok(Fixtures.data(name))
+        case let .recorded(name, status):
+            return try HTTPResponse(
+                statusCode: status,
+                headers: ["Content-Type": "application/json"],
+                body: Fixtures.data(name)
+            )
         case let .edited(name, edit):
             var object = try Fixtures.object(name)
             edit(&object)
