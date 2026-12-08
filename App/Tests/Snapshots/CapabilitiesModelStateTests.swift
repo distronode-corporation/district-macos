@@ -109,6 +109,43 @@ final class CapabilitiesModelStateTests: XCTestCase {
         XCTAssertFalse(isSaved(model.toolsSave))
     }
 
+    /// ⚠️ SAVED, BUT THE READ BACK FAILED: the toggles are no longer pending (the write landed)
+    /// and the notice offers a re-read, not a re-save (#140).
+    func testAToolsSaveWhoseReadBackFailsIsSavedButStale() async {
+        let (model, transport) = await model(
+            [Self.configThenRefused] + Self.write(.fixture("mobile/district-tools-patch.json"))
+        )
+        model.toggleTool("send_sms", to: true)
+        await model.saveTools()
+        XCTAssertTrue(isStale(model.toolsSave), "\(model.toolsSave) \(transport.sentRequests)")
+        XCTAssertEqual(writes(transport).count, 1)
+        XCTAssertFalse(model.toolsDirty)
+    }
+
+    func testAnEnrichmentSaveWhoseReadBackFailsIsSavedButStale() async {
+        let (model, transport) = await model(
+            [Self.configThenRefused] + Self.write(.fixture("mobile/district-persona-patch.json"))
+        )
+        model.toggleEnrichment(to: false)
+        await model.saveEnrichment()
+        XCTAssertTrue(isStale(model.enrichmentSave), "\(model.enrichmentSave) \(transport.sentRequests)")
+        XCTAssertFalse(model.enrichmentDirty)
+    }
+
+    /// The recorded configuration, then a refused read: the read before a write answers and
+    /// the read back after it fails (#140).
+    private static let configThenRefused: FixtureTransport.Rule = .get(
+        "\(api)/workspace/config",
+        .sequence([.fixture("mobile/district-workspace-config.json"), .status(500)])
+    )
+
+    private func isStale(_ state: SettingsSaveState) -> Bool {
+        if case .savedButStale = state {
+            return true
+        }
+        return false
+    }
+
     func testARefusedToolsSaveKeepsTheToggles() async {
         let (model, _) = await model(Self.write(.status(500)))
         model.toggleTool("send_sms", to: true)

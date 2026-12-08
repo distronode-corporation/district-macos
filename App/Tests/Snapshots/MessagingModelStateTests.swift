@@ -87,6 +87,23 @@ final class MessagingModelStateTests: XCTestCase {
         XCTAssertFalse(isSaved(model.defaultSave))
     }
 
+    /// ⚠️ SAVED, BUT THE READ BACK FAILED: a stored change, not a failure, which on this screen
+    /// is the difference between one carrier account and two (#140).
+    func testASetDefaultWhoseReadBackFailsIsSavedButStale() async {
+        let accountsThenRefused: FixtureTransport.Rule = .get(
+            "\(Self.api)/workspace/messaging",
+            .sequence([.fixture("mobile/district-messaging.json"), .status(500)])
+        )
+        let (model, transport) = await model(
+            [accountsThenRefused] + Self.writes(.fixture("mobile/district-messaging-set-default.json"))
+        )
+        await model.setDefault(accountId: "acct-telnyx")
+        guard case .savedButStale = model.defaultSave else {
+            return XCTFail("\(model.defaultSave) \(transport.sentRequests)")
+        }
+        XCTAssertEqual(writesSent(transport).count, 1)
+    }
+
     func testAChannelDefaultWritesAndReReads() async {
         let (model, transport) = await model(Self.writes(.fixture("mobile/district-messaging-channel-default.json")))
         await model.setChannelDefault(channel: "sms", accountId: "acct-telnyx")
