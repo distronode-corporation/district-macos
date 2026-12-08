@@ -625,14 +625,21 @@ jobs:
         if: always()
         run: |
           found=$(find snapshots -name unanswered.log -type f)
+          # ⚠️ NO FILE IS A LOST REPORT, NOT A CLEAN ONE: UnansweredLogTests writes to it on
+          # every run, so its absence means the tests did not run or the file was not collected.
           if [ -z "$found" ]; then
-            echo "no SNAPSHOT-UNANSWERED lines (every drawn request had a rule)"
+            echo "::warning::no unanswered.log was collected, so unanswered routes are unknown for this run"
             exit 0
           fi
           # UnansweredLogTests writes its own made-up lines to prove the file is written.
-          for log in $found; do
-            grep -v ' UnansweredLogTests\.' "$log" | sort | uniq
-          done | tee -a "$GITHUB_STEP_SUMMARY"
+          lines=$(for log in $found; do
+            grep -v '^SNAPSHOT-UNANSWERED UnansweredLogTests\.' "$log" || true
+          done | sort | uniq)
+          if [ -z "$lines" ]; then
+            echo "no SNAPSHOT-UNANSWERED lines (every drawn request had a rule)"
+          else
+            echo "$lines" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
