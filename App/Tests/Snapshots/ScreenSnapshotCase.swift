@@ -149,6 +149,30 @@ class ScreenSnapshotCase: XCTestCase {
         return try XCTUnwrap(window?.contentView, "no window was drawn")
     }
 
+    /// Whatever `build` returns (a sheet, a single screen), drawn and settled exactly as
+    /// ``assertView`` draws it, for a test that checks its geometry rather than its pixels. The
+    /// window stays open until the test ends.
+    func settledView(
+        rules: [FixtureTransport.Rule],
+        size: CGSize,
+        build: (SignedInApp) async throws -> AnyView
+    ) async throws -> NSView {
+        _ = try await drawn("geometry", rules: rules, locale: .en, size: size, build: build)
+        return try XCTUnwrap(window?.contentView, "no window was drawn")
+    }
+
+    /// Steps a subclass scheduled for the state being drawn (a tab chosen, text typed into a
+    /// field once the screen's own read has answered), awaited after the view is hosted and
+    /// before the harness waits for quiet and takes the drawing. A subclass that schedules
+    /// steps overrides this and reports a step that never ran.
+    ///
+    /// ⛔ BEFORE THE SETTLE, NEVER AFTER THE COMPARISON: the settle waits only for the network
+    /// to go quiet, so a step still pending then was drawn as the state before it (#137).
+    func runScheduledSteps() async {}
+
+    /// When the last drawing was taken, for a test that checks what happened before it.
+    private(set) var lastDrawnAt: Date?
+
     /// Host whatever `build` returns, signed in and answered by `rules`, wait until every read
     /// has answered and the drawing is at rest, and return that drawing.
     private func drawn(
@@ -170,6 +194,7 @@ class ScreenSnapshotCase: XCTestCase {
         let app = await SignedInApp(transport: transport, defaults: Self.scratchDefaults())
         let view = try await build(app)
         host(view, size: size)
+        await runScheduledSteps()
         await settle(transport)
         let unanswered = transport.unansweredRequests
         if !unanswered.isEmpty {
@@ -223,10 +248,12 @@ class ScreenSnapshotCase: XCTestCase {
             same = nextBytes == bytes ? same + 1 : 0
             (image, bytes) = (next, nextBytes)
             if same >= 2 {
+                lastDrawnAt = Date()
                 return image
             }
         }
         print("SNAPSHOT-UNSETTLED \(Self.suite(self)).\(name): still changing after 6 s")
+        lastDrawnAt = Date()
         return image
     }
 
