@@ -612,9 +612,27 @@ jobs:
           mkdir -p snapshots
           find "$HOME/Library/Containers" "${TMPDIR:-/tmp}" -type d -name DistrictSnapshots -prune 2>/dev/null \
             | while IFS= read -r dir; do
-                (cd "$dir/.." && find . -name '*.png' -print0 | xargs -0 -I{} rsync -R "{}" "$GITHUB_WORKSPACE/snapshots/")
+                (cd "$dir/.." && find . \( -name '*.png' -o -name 'unanswered.log' \) -print0 \
+                  | xargs -0 -I{} rsync -R "{}" "$GITHUB_WORKSPACE/snapshots/")
               done
           find snapshots -type f | sort | head -n 400
+
+      # ⚠️ THE REQUESTS NO FIXTURE RULE ANSWERED, per drawn state. The harness writes them to
+      # `DistrictSnapshots/unanswered.log` because the hosted app's standard output never reaches
+      # xcodebuild's log (#132). A state listed here was drawn with a 404 where a reply was
+      # expected; it is printed for review and does not fail the job.
+      - name: Snapshot requests no rule answered
+        if: always()
+        run: |
+          found=$(find snapshots -name unanswered.log -type f)
+          if [ -z "$found" ]; then
+            echo "no SNAPSHOT-UNANSWERED lines (every drawn request had a rule)"
+            exit 0
+          fi
+          # UnansweredLogTests writes its own made-up lines to prove the file is written.
+          for log in $found; do
+            grep -v ' UnansweredLogTests\.' "$log" | sort | uniq
+          done | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
