@@ -55,6 +55,18 @@ final class AccountSheetScreenTests: ScreenSnapshotCase {
                 await model.submitPassword()
             }
         }
+        // The account has two-step verification: the service asks for the code with a 401
+        // `MFA_REQUIRED`, and the form asks for the password again with the code (#131).
+        let codeRequired = Self.writes(".*/reauth/password", .refusal(401, code: "MFA_REQUIRED"))
+        try await assertView("code-en", rules: codeRequired + ScreenRules.loaded, size: Self.deleteSize) { app in
+            await Self.delete(app) { model in
+                model.usePassword()
+                model.password = "the-password"
+                await model.submitPassword()
+                XCTAssertEqual(model.step, .password(needsCode: true))
+                XCTAssertNil(model.failure)
+            }
+        }
         // Proved, the email typed, and the deletion refused: nothing was deleted.
         try await assertView(
             "delete-failed-en",
@@ -83,6 +95,29 @@ final class AccountSheetScreenTests: ScreenSnapshotCase {
         return AnyView(DeleteAccountView(model: model)
             .macSheetSize(width: deleteSize.width, height: deleteSize.height)
             .sheetPage().districtTheme())
+    }
+
+    /// The 401 that asks for the code is answered as a question, not as an expired session:
+    /// the reauthentication is the one request sent, with no token refresh before or after it,
+    /// so `code-en` is drawn from the code step itself (#131).
+    func testTheCodeRequestStartsNoRefresh() async throws {
+        let rules = Self.writes(".*/reauth/password", .refusal(401, code: "MFA_REQUIRED")) + ScreenRules.loaded
+        let transport = FixtureTransport(rules: rules)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "account.\(UUID().uuidString)"))
+        let app = await SignedInApp(transport: transport, defaults: defaults)
+        let model = DeleteAccountModel(
+            repository: NativeReauthRepository(client: app.container.api),
+            sso: { _ in .proved(expiresInSeconds: 300) },
+            deleted: { _ in }
+        )
+        model.usePassword()
+        model.password = "the-password"
+        let before = transport.sentRequests.count
+        await model.submitPassword()
+        let sent = Array(transport.sentRequests.dropFirst(before))
+        XCTAssertEqual(sent.count, 1, "sent: \(sent)")
+        XCTAssertTrue(sent.first?.hasSuffix("/reauth/password") ?? false, "sent: \(sent)")
+        XCTAssertEqual(model.step, .password(needsCode: true))
     }
 
     // MARK: - Two-step verification
