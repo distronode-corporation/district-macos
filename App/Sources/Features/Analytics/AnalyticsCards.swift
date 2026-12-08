@@ -133,10 +133,10 @@ struct AnalyticsDeltaCard: View {
 /// produces an unreadable smear, and thinning them means choosing which dates to
 /// drop. First and last say the same thing and cannot go wrong.
 ///
-/// ⚠️ AN ALL-ZERO SERIES IS LABELLED RATHER THAN LEFT BLANK. The series is never
-/// empty, the server emits one point per bucket regardless, so a workspace with no
-/// calls draws a flat floor, and an unlabelled flat chart reads as a broken renderer
-/// rather than as "no calls".
+/// ⚠️ AN ALL-ZERO SERIES IS THE EMPTY STATE, NOT A CHART. The series is never empty,
+/// the server emits one point per bucket regardless, so a workspace with no calls
+/// would draw a flat floor, and a flat chart reads as a broken renderer rather than as
+/// "no calls". It shows the empty-state message alone, where the chart would be (#180).
 struct AnalyticsTrendCard: View {
     let points: [EngagementPoint]
 
@@ -148,14 +148,13 @@ struct AnalyticsTrendCard: View {
 
     var body: some View {
         DistrictCard(eyebrow: AnalyticsCopy.callVolumeTrend) {
-            if let first = points.first, let last = points.last {
+            if Self.isQuietWindow(points) {
+                AnalyticsNote(text: AnalyticsCopy.noCallsWindow)
+            } else if let first = points.first, let last = points.last {
                 chart
                 Text(AnalyticsCopy.dateRange(AnalyticsFormat.bucketLabel(first), AnalyticsFormat.bucketLabel(last)))
                     .font(DistrictType.caption)
                     .foregroundStyle(colors.mutedForeground)
-            }
-            if isQuietWindow {
-                AnalyticsNote(text: AnalyticsCopy.noCallsWindow)
             }
         }
     }
@@ -163,8 +162,8 @@ struct AnalyticsTrendCard: View {
     /// ⚠️ THE TEST IS "EVERY BUCKET IS ZERO", NOT "THE SERIES IS EMPTY". The route
     /// seeds one point per bucket and fills from the query, so a workspace with no
     /// calls gets a series of ZEROS rather than an absent one, emptiness is not the
-    /// "no data" test here, and a nil check would never fire.
-    private var isQuietWindow: Bool {
+    /// "no data" test here, and a nil check would never fire. An empty series is quiet too.
+    static func isQuietWindow(_ points: [EngagementPoint]) -> Bool {
         points.allSatisfy { $0.calls == 0 }
     }
 
