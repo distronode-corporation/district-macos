@@ -21,7 +21,7 @@ final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
         }
         // ⚠️ NOT DRAWN AT ITS END: the refusal is the privacy link's own line, mid-form, below
         // this image's fold and above the end's top edge (CI run 46275856922). The second
-        // drawing is scrolled just far enough to show that line (#171).
+        // drawing is scrolled to the first half-sheet step that shows that line (#171).
         let refused: (SignedInApp) async throws -> AnyView = { app in
             let model = try await Self.branding(app)
             model.editPrivacyUrl("privacy page")
@@ -30,7 +30,7 @@ final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
             return AnyView(SchedulingBrandingSheet(model: model) {})
         }
         try await sheet("refused", build: refused)
-        try await sheet("refused-line", scrolledTo: SchedulingSettingsWriteCopy.urlNotAbsolute, build: refused)
+        try await sheet("refused-line", scrolledToRefusal: true, build: refused)
         try await sheetAndItsEnd("failed", rules: [Self.failing("settings.branding.patch")]) { app in
             let model = try await Self.branding(app)
             model.editBusinessName("Contract Agency Inc.")
@@ -48,7 +48,8 @@ final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
     }
 
     /// The refusal line is out of view in the sheet as it opens and in view once the harness
-    /// scrolls to it, so `refused-line` is the only image that shows it (#171).
+    /// scrolls to it, so `refused-line` is the only image that shows it; a sheet with no
+    /// refusal has none to find (#171).
     func testTheRefusedLineIsScrolledIntoView() async throws {
         let root = try await settledView(rules: ScreenRules.loaded, size: Self.sheetSize) { app in
             let model = try await Self.branding(app)
@@ -56,17 +57,17 @@ final class SchedulingSettingsSheetTests: SchedulingSheetSnapshotCase {
             await model.save()
             return AnyView(SchedulingBrandingSheet(model: model) {})
         }
-        let line = SchedulingSettingsWriteCopy.urlNotAbsolute
-        let scroll = try XCTUnwrap(
-            Self.allScrollViews(in: root).first { $0.documentView.flatMap { Self.frame(of: line, in: $0) } != nil },
-            "nothing draws the line"
-        )
-        let frame = try XCTUnwrap(scroll.documentView.flatMap { Self.frame(of: line, in: $0) })
-        XCTAssertFalse(Self.isInView(frame, of: scroll), "the line was in view at the top: nothing to scroll to")
-        let scrolled = try XCTUnwrap(Self.scrollIntoView(reading: line, in: root))
-        XCTAssertTrue(scrolled.0 === scroll)
+        XCTAssertNil(Self.refusalRect(in: root, within: root.bounds), "the line was in view at the top")
+        let (scroll, frame) = try XCTUnwrap(Self.scrollToRefusal(in: root), "no refusal line was drawn")
         XCTAssertTrue(Self.isInView(frame, of: scroll), "the line was not in view after the scroll")
-        XCTAssertNil(Self.scrollIntoView(reading: "no line reads this", in: root))
+        XCTAssertNotNil(Self.refusalRect(in: root, within: root.bounds), "the line is not in the drawing")
+    }
+
+    func testASheetWithNoRefusalHasNoLineToScrollTo() async throws {
+        let root = try await settledView(rules: ScreenRules.loaded, size: Self.sheetSize) { app in
+            try await AnyView(SchedulingBrandingSheet(model: Self.branding(app)) {})
+        }
+        XCTAssertNil(Self.scrollToRefusal(in: root))
     }
 
     // MARK: - Booking assistant
