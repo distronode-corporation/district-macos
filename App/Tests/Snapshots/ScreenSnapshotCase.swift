@@ -103,12 +103,16 @@ class ScreenSnapshotCase: XCTestCase {
     ///
     /// `scrolledToEnd` draws every scroll view that holds more than it shows scrolled to its end,
     /// for a state whose proof (an outcome or refusal line) sits below a sheet's fold (#134).
+    /// `scrolledTo` draws the scroll view whose content draws that line of text scrolled
+    /// just far enough to show it, for a line mid-form, under the top's fold and above the
+    /// end's top edge (#171).
     func assertView(
         _ name: String,
         rules: [FixtureTransport.Rule],
         locale: L10nLocale = .en,
         size: CGSize,
         scrolledToEnd: Bool = false,
+        scrolledTo text: String? = nil,
         file: StaticString = #filePath,
         testName: String = #function,
         line: UInt = #line,
@@ -120,6 +124,7 @@ class ScreenSnapshotCase: XCTestCase {
             locale: locale,
             size: size,
             scrolledToEnd: scrolledToEnd,
+            scrolledTo: text,
             file: file,
             line: line,
             build: build
@@ -181,6 +186,7 @@ class ScreenSnapshotCase: XCTestCase {
         locale: L10nLocale,
         size: CGSize,
         scrolledToEnd: Bool = false,
+        scrolledTo text: String? = nil,
         file: StaticString = #filePath,
         line: UInt = #line,
         build: (SignedInApp) async throws -> AnyView
@@ -199,6 +205,17 @@ class ScreenSnapshotCase: XCTestCase {
         let unanswered = transport.unansweredRequests
         if !unanswered.isEmpty {
             print("SNAPSHOT-UNANSWERED \(Self.suite(self)).\(name): \(unanswered.joined(separator: ", "))")
+        }
+        if let text, let root = window?.contentView {
+            let found = try XCTUnwrap(
+                Self.scrollIntoView(reading: text, in: root),
+                "\(name): nothing draws \"\(text)\" to scroll to", file: file, line: line
+            )
+            let image = try await steadyFrame(size: size, name: name)
+            // ⛔ STILL IN VIEW WHEN DRAWN, for the same reason as the end below.
+            let shown = Self.isInView(found.1, of: found.0)
+            XCTAssertTrue(shown, "\(name): \"\(text)\" was not in view when drawn", file: file, line: line)
+            return image
         }
         guard scrolledToEnd else {
             return try await steadyFrame(size: size, name: name)
@@ -403,10 +420,13 @@ class ScreenSnapshotCase: XCTestCase {
     private static func suite(_ test: XCTestCase) -> String {
         String(describing: type(of: test))
     }
+}
 
+/// Where SnapshotTesting finds a committed reference.
+private extension ScreenSnapshotCase {
     /// SnapshotTesting's file-name rule: every run of non-word characters becomes one `-`, and
     /// none is left at either end.
-    private static func sanitized(_ component: String) -> String {
+    static func sanitized(_ component: String) -> String {
         component
             .replacingOccurrences(of: "\\W+", with: "-", options: .regularExpression)
             .replacingOccurrences(of: "^-|-$", with: "", options: .regularExpression)
@@ -417,7 +437,7 @@ class ScreenSnapshotCase: XCTestCase {
     /// ⛔ THE FILE IS DELETED FIRST, so an image an earlier run RECORDED there (a missing
     /// reference) can never pass as a reference on a retry. Only this image's file is touched:
     /// the images other tests in the suite recorded in this run stay for the `app` job to collect.
-    private static func stageReference(of suite: String, file: String, in directory: URL) {
+    static func stageReference(of suite: String, file: String, in directory: URL) {
         let manager = FileManager.default
         try? manager.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = directory.appendingPathComponent(file)
