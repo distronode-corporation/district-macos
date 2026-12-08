@@ -14,6 +14,10 @@ import SwiftUI
 /// is five writes to move one question.
 struct SchedulingEventTypeQuestionsSheet: View {
     let model: SchedulingEventTypeQuestionsModel
+    /// ⚠️ TEST SEAM, FALSE IN THE APP: true draws the one-question editor the list presents, on
+    /// its own, since a presented sheet is a window of its own that a snapshot does not include
+    /// (#133). district-ios has the same seam.
+    var editorOnly = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -26,6 +30,14 @@ struct SchedulingEventTypeQuestionsSheet: View {
     /// `MacSheetFitTests` scan with Edit date overrides: a bare `ScrollView` root opened on the
     /// system's grey, unsized, while only its editor sub-sheet was on the palette.
     var body: some View {
+        if editorOnly {
+            editor
+        } else {
+            listSheet
+        }
+    }
+
+    private var listSheet: some View {
         SchedulingWriteSheet(title: SchedulingWriteCopy.questionsTitle) {
             addButton
             list

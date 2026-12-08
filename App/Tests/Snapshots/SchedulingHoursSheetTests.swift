@@ -75,6 +75,25 @@ final class SchedulingHoursSheetTests: SchedulingSheetSnapshotCase {
         }
     }
 
+    /// The add form the days-off list presents, drawn on its own (#133): a day off as "Add"
+    /// opens it, with a first and a last day, and custom hours, one date and a window.
+    func testDayOffForm() async throws {
+        try await sheetInBothLanguages("day-off") { app in
+            let model = Self.overrides(app, today: Self.today)
+            model.beginAdd()
+            return AnyView(SchedulingAvailabilityOverridesSheet(model: model, addFormOnly: true))
+        }
+        try await sheet("custom-hours") { app in
+            let model = Self.overrides(app, today: Self.today)
+            model.beginAdd()
+            model.updateAdding { form in
+                form.reason = "custom_hours"
+                form.date = "2026-09-30"
+            }
+            return AnyView(SchedulingAvailabilityOverridesSheet(model: model, addFormOnly: true))
+        }
+    }
+
     // MARK: - Models
 
     private static func rules(_ app: SignedInApp) -> SchedulingAvailabilityRulesModel {
