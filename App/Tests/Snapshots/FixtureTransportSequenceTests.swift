@@ -16,7 +16,7 @@ final class FixtureTransportSequenceTests: XCTestCase {
         )
         var statuses: [Int] = []
         for _ in 0 ..< 3 {
-            statuses.append(try await transport.send(request, followRedirects: false).statusCode)
+            try await statuses.append(transport.send(request, followRedirects: false).statusCode)
         }
         XCTAssertEqual(statuses, [200, 500, 500])
     }
