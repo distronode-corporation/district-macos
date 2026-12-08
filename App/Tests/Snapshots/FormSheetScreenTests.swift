@@ -114,6 +114,57 @@ final class FormSheetScreenTests: ScreenSnapshotCase {
         }
     }
 
+    /// Desk settings after the desk is switched off (#130), drawn at the end of the sheet where
+    /// the notice is: saved, and refused with the switch left where the service has it.
+    ///
+    /// ⚠️ AFTER A SAVE THE SERVICE READS BACK WHAT WAS SAVED. The sheet reads its settings again
+    /// when it appears, so the saved state answers that read with the desk off, as the service
+    /// would; the recorded read (desk on) would draw "saved" under the old switch.
+    func testDeskSettingsSaved() async throws {
+        let saved: [FixtureTransport.Rule] = [
+            FixtureTransport.Rule(
+                method: .patch,
+                pattern: "/api/district/desk/settings",
+                reply: .fixture("mobile/district-desk-settings-patch.json")
+            ),
+            .get("/api/district/desk/settings", .edited("mobile/district-desk-settings.json") { body in
+                var settings = body["settings"] as? [String: Any] ?? [:]
+                settings["enabled"] = false
+                body["settings"] = settings
+            }),
+        ]
+        try await assertView(
+            "saved-en",
+            rules: saved + ScreenRules.loaded,
+            size: Self.deskSettingsSize,
+            scrolledToEnd: true
+        ) { app in
+            try await Self.deskSettingsAfterToggle(app)
+        }
+        let refused: [FixtureTransport.Rule] = [
+            FixtureTransport.Rule(method: .patch, pattern: "/api/district/desk/settings", reply: .status(500)),
+        ]
+        try await assertView(
+            "save-failed-en",
+            rules: refused + ScreenRules.loaded,
+            size: Self.deskSettingsSize,
+            scrolledToEnd: true
+        ) { app in
+            try await Self.deskSettingsAfterToggle(app)
+        }
+    }
+
+    /// The settings read, then the desk switched off.
+    private static func deskSettingsAfterToggle(_ app: SignedInApp) async throws -> AnyView {
+        let model = DeskSettingsModel(container: app.container, workspaceId: app.workspaceId, role: .agency)
+        await model.load()
+        _ = try XCTUnwrap(model.settings, "the desk settings did not load")
+        await model.setEnabled(false)
+        return AnyView(DeskSettingsView(model: model)
+            .macSheetSize(width: deskSettingsSize.width, height: deskSettingsSize.height)
+            .sheetPage().districtTheme())
+    }
+
     private static func deskSettings(_ app: SignedInApp, role: WorkspaceRole) -> AnyView {
         AnyView(DeskSettingsView(container: app.container, workspaceId: app.workspaceId, role: role, onDismiss: {})
             .macSheetSize(width: deskSettingsSize.width, height: deskSettingsSize.height)

@@ -79,9 +79,13 @@ class SchedulingSheetSnapshotCase: ScreenSnapshotCase {
             guard let probe else { return view }
             return AnyView(view.background(WindowProbe(box: probe)))
         }
-        // ⛔ EVERY STEP THIS STATE SCHEDULED IS AWAITED BEFORE THE STATE IS DONE, so a step that
-        // never ran fails this state's test, not whichever test happens to be running when its
-        // wait gives up.
+    }
+
+    /// ⛔ EVERY STEP THIS STATE SCHEDULED IS AWAITED BEFORE IT IS DRAWN (the harness calls this
+    /// between hosting the view and settling it), so the drawing is the state after the step,
+    /// and a step that never ran fails this state's test, not whichever test happens to be
+    /// running when its wait gives up (#137).
+    override func runScheduledSteps() async {
         let steps = pendingSteps
         pendingSteps = []
         for step in steps {
@@ -200,10 +204,8 @@ class SchedulingSheetSnapshotCase: ScreenSnapshotCase {
     ///
     /// ⚠️ BOUNDED, like the harness's settle: a read that has not answered after ten seconds
     /// gives up and `step` never runs, since a step that indexes the rows it waited for would
-    /// trap on an empty list. ``sheet(_:rules:locale:file:testName:line:build:)`` awaits the
-    /// wait before it returns and fails the state if the step did not run. The image is taken
-    /// by the harness's settle, which does not know about the step, so such a state fails
-    /// after its comparison rather than before it.
+    /// trap on an empty list. ``runScheduledSteps()`` awaits the wait before the harness
+    /// settles and draws the state, and fails the state if the step did not run.
     func afterLoad(
         _ ready: @autoclosure @escaping @MainActor () -> Bool,
         file: StaticString = #filePath,
