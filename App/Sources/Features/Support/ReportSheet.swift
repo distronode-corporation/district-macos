@@ -32,6 +32,12 @@ struct ReportSheet: View {
         )
     }
 
+    /// For previews and tests: a model built elsewhere, so its sent and refused states can be
+    /// drawn (#130), as `DeleteAccountView` takes its model.
+    init(model: ReportContentModel) {
+        _model = State(initialValue: model)
+    }
+
     private var colors: DistrictColors {
         .resolve(colorScheme)
     }
