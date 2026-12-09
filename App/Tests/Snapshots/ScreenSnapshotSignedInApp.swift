@@ -13,10 +13,16 @@ extension ScreenSnapshotCase {
         let session: SessionModel
         let workspaceId = ScreenSnapshotCase.workspaceId
 
-        init(transport: FixtureTransport, defaults: UserDefaults) async {
+        /// - Parameter microphone: denied unless a test needs a call to get past the
+        ///   microphone question (the dial's refusals, which stop before any media starts).
+        init(
+            transport: FixtureTransport,
+            defaults: UserDefaults,
+            microphone: FakeMicrophoneAccess = FakeMicrophoneAccess(status: .denied)
+        ) async {
             container = AppContainer(
                 baseURL: URL(string: "https://api.invalid")!,
-                microphone: FakeMicrophoneAccess(status: .denied),
+                microphone: microphone,
                 transport: transport,
                 tokenStore: InMemoryTokenStore()
             )
