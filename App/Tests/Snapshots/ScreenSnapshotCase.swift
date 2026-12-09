@@ -101,12 +101,16 @@ class ScreenSnapshotCase: XCTestCase {
     ///
     /// `scrolledToEnd` draws every scroll view that holds more than it shows scrolled to its end,
     /// for a state whose proof (an outcome or refusal line) sits below a sheet's fold (#134).
+    /// `scrolledToRefusal` draws the scroll view that holds a refusal line scrolled to the first
+    /// half-sheet step that shows it, for a line mid-form, under the top's fold and above the
+    /// end's top edge (#171).
     func assertView(
         _ name: String,
         rules: [FixtureTransport.Rule],
         locale: L10nLocale = .en,
         size: CGSize,
         scrolledToEnd: Bool = false,
+        scrolledToRefusal: Bool = false,
         file: StaticString = #filePath,
         testName: String = #function,
         line: UInt = #line,
@@ -118,6 +122,7 @@ class ScreenSnapshotCase: XCTestCase {
             locale: locale,
             size: size,
             scrolledToEnd: scrolledToEnd,
+            scrolledToRefusal: scrolledToRefusal,
             file: file,
             line: line,
             build: build
@@ -179,6 +184,7 @@ class ScreenSnapshotCase: XCTestCase {
         locale: L10nLocale,
         size: CGSize,
         scrolledToEnd: Bool = false,
+        scrolledToRefusal: Bool = false,
         file: StaticString = #filePath,
         line: UInt = #line,
         build: (SignedInApp) async throws -> AnyView
@@ -197,6 +203,17 @@ class ScreenSnapshotCase: XCTestCase {
         let unanswered = transport.unansweredRequests
         if !unanswered.isEmpty {
             Self.reportUnanswered(unanswered, in: "\(Self.suite(self)).\(name)")
+        }
+        if scrolledToRefusal, let root = window?.contentView {
+            let found = try XCTUnwrap(
+                Self.scrollToRefusal(in: root),
+                "\(name): no refusal line was drawn to scroll to", file: file, line: line
+            )
+            let image = try await steadyFrame(size: size, name: name)
+            // ⛔ STILL IN VIEW WHEN DRAWN, for the same reason as the end below.
+            let shown = Self.isInView(found.1, of: found.0)
+            XCTAssertTrue(shown, "\(name): the refusal line was not in view when drawn", file: file, line: line)
+            return image
         }
         guard scrolledToEnd else {
             return try await steadyFrame(size: size, name: name)
