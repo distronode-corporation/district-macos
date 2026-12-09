@@ -196,7 +196,7 @@ class ScreenSnapshotCase: XCTestCase {
         await settle(transport)
         let unanswered = transport.unansweredRequests
         if !unanswered.isEmpty {
-            print("SNAPSHOT-UNANSWERED \(Self.suite(self)).\(name): \(unanswered.joined(separator: ", "))")
+            Self.reportUnanswered(unanswered, in: "\(Self.suite(self)).\(name)")
         }
         guard scrolledToEnd else {
             return try await steadyFrame(size: size, name: name)
