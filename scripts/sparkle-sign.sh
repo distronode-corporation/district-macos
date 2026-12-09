@@ -32,7 +32,7 @@ dmg="${1:-}"
 dmg="$(cd "$(dirname "$dmg")" && pwd)/$(basename "$dmg")"
 out="$(dirname "$dmg")"
 
-# ⛔ sign_update FROM THE RESOLVED PACKAGE: the Sparkle 2.10.0 binary artifact SwiftPM
+# ⛔ sign_update FROM THE RESOLVED PACKAGE: the Sparkle 2.10.1 binary artifact SwiftPM
 # downloaded into SourcePackages/ for the archive (archive.sh passes
 # -clonedSourcePackagesDirPath) and checked against the checksum in Sparkle's
 # Package.swift. Never one found elsewhere on the machine, which could be any version.
