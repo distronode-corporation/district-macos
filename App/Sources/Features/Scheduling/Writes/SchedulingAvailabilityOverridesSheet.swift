@@ -9,6 +9,10 @@ import SwiftUI
 /// `group_id` in the model.
 struct SchedulingAvailabilityOverridesSheet: View {
     let model: SchedulingAvailabilityOverridesModel
+    /// ⚠️ TEST SEAM, FALSE IN THE APP: true draws the add form the list presents, on its own,
+    /// since a presented sheet is a window of its own that a snapshot does not include (#133).
+    /// district-ios has the same seam.
+    var addFormOnly = false
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -23,6 +27,14 @@ struct SchedulingAvailabilityOverridesSheet: View {
     /// palette. The shell sizes it and paints it; `MacSheetFitTests` reads the ROOT of every
     /// presented sheet, not any view anywhere in the type.
     var body: some View {
+        if addFormOnly {
+            addSheet
+        } else {
+            listSheet
+        }
+    }
+
+    private var listSheet: some View {
         SchedulingWriteSheet(title: SchedulingWriteCopy.overridesTitle, subtitle: SchedulingWriteCopy.overridesHint) {
             addButton
             list

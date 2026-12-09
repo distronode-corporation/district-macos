@@ -140,6 +140,23 @@ final class SchedulingEventTypeSheetTests: SchedulingSheetSnapshotCase {
         }
     }
 
+    /// The one-question editor the list presents, drawn on its own (#133): a new question as
+    /// "Add question" opens it, and the first recorded question opened for editing.
+    func testQuestionEditor() async throws {
+        try await sheetInBothLanguages("add") { app in
+            let model = Self.questions(app)
+            model.beginAdd()
+            return AnyView(SchedulingEventTypeQuestionsSheet(model: model, editorOnly: true))
+        }
+        try await sheet("edit") { app in
+            let model = Self.questions(app)
+            await model.load()
+            let first = try XCTUnwrap(model.questions.first, "the recorded questions did not load")
+            model.beginEdit(first)
+            return AnyView(SchedulingEventTypeQuestionsSheet(model: model, editorOnly: true))
+        }
+    }
+
     // MARK: - Models
 
     /// The recorded `eventTypes.get` row, which the detail screen hands every one of these.
