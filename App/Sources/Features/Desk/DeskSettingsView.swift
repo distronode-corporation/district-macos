@@ -38,6 +38,13 @@ struct DeskSettingsView: View {
         ))
     }
 
+    /// For previews and tests: a model built elsewhere, so its save notice and save failure can
+    /// be drawn (#130), as `DeleteAccountView` takes its model.
+    init(model: DeskSettingsModel, onDismiss: @escaping () -> Void = {}) {
+        self.onDismiss = onDismiss
+        _model = State(initialValue: model)
+    }
+
     private var colors: DistrictColors {
         .resolve(colorScheme)
     }
