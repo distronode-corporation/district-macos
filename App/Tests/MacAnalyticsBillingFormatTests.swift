@@ -1,5 +1,6 @@
 import DistrictData
 @testable import DistrictMac
+import DistrictModel
 import XCTest
 
 /// The pure formatting behind the Analytics and Billing cards.
@@ -90,5 +91,28 @@ final class MacAnalyticsBillingFormatTests: XCTestCase {
         XCTAssertEqual(BillingCopy.planName(nil), BillingCopy.planNone)
         XCTAssertEqual(BillingCopy.planName("  "), BillingCopy.planNone)
         XCTAssertEqual(BillingCopy.planNone, "No plan on this workspace")
+    }
+
+    /// ⛔ A NEW WORKSPACE'S WEEK IS SEVEN ZEROS, NOT AN EMPTY LIST, and it is the trend card's
+    /// empty state (#180): the service's own answer for a new workspace is quiet, its
+    /// ordinary answer is not, and one call anywhere in the window is enough to draw the chart.
+    func test_MAC_FORMAT_12_aWeekOfZerosIsTheTrendCardsEmptyState() throws {
+        let decoder = JSONDecoder()
+        let new = try decoder.decode(
+            AnalyticsResponse.self,
+            from: Fixtures.data("mobile/district-analytics-new-workspace.json")
+        )
+        XCTAssertFalse(new.engagementTrends.isEmpty, "the fixture no longer records a series of zeros")
+        XCTAssertTrue(AnalyticsTrendCard.isQuietWindow(new.engagementTrends))
+
+        let busy = try decoder.decode(AnalyticsResponse.self, from: Fixtures.data("mobile/district-analytics.json"))
+        XCTAssertFalse(AnalyticsTrendCard.isQuietWindow(busy.engagementTrends))
+
+        var edited = try Fixtures.object("mobile/district-analytics-new-workspace.json")
+        var days = try XCTUnwrap(edited["engagementTrends"] as? [[String: Any]])
+        days[3]["calls"] = 1
+        edited["engagementTrends"] = days
+        let oneCall = try decoder.decode(AnalyticsResponse.self, from: JSONSerialization.data(withJSONObject: edited))
+        XCTAssertFalse(AnalyticsTrendCard.isQuietWindow(oneCall.engagementTrends))
     }
 }

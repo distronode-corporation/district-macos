@@ -128,6 +128,36 @@ final class CardScreenTests: ScreenSnapshotCase {
         }
     }
 
+    /// A search: only the matches, with no section headers, the first one highlighted for
+    /// Return (#135).
+    func testCountryPickerSearch() async throws {
+        let size = CGSize(width: 320, height: 420)
+        for locale in [L10nLocale.en, .frCA] {
+            try await assertView(
+                MarketplaceTabScreenTests.named("search", locale),
+                rules: ScreenRules.loaded,
+                locale: locale,
+                size: size
+            ) { _ in
+                AnyView(DialerCountryPicker(home: "CA", selected: "CA", query: "fr") { _ in })
+            }
+        }
+    }
+
+    /// A search that matches nothing: the no-match line and no rows (#135).
+    func testCountryPickerNoMatch() async throws {
+        for locale in [L10nLocale.en, .frCA] {
+            try await assertView(
+                MarketplaceTabScreenTests.named("no-match", locale),
+                rules: ScreenRules.loaded,
+                locale: locale,
+                size: CGSize(width: 320, height: 420)
+            ) { _ in
+                AnyView(DialerCountryPicker(home: "CA", selected: "CA", query: "zzzz") { _ in })
+            }
+        }
+    }
+
     // MARK: - Drawing
 
     /// The recorded workflows as `WorkflowsView` lists them, the first opened on its runs.
