@@ -89,6 +89,7 @@ struct MfaCodeSheet: View {
                         input = digits
                     }
                 }
+                .districtFieldLines(1)
                 .districtField()
                 .focused($focused)
                 .disabled(isBusy)
@@ -97,6 +98,7 @@ struct MfaCodeSheet: View {
         } else {
             TextField(MfaCopy.recoveryPlaceholder, text: $input)
                 .autocorrectionDisabled()
+                .districtFieldLines(1)
                 .districtField()
                 .focused($focused)
                 .disabled(isBusy)

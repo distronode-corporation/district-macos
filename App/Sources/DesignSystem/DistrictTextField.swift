@@ -95,4 +95,22 @@ extension View {
     func districtField() -> some View {
         modifier(DistrictFieldModifier())
     }
+
+    /// Hold this `TextField` to at least `lines` lines of ``DistrictFieldLine/height``, its
+    /// text at the top. Put it on the bare field, before ``View/districtField()``.
+    ///
+    /// ⚠️ A FIELD'S LINE IS 17 OR 20 POINTS, AND WHICH ONE CHANGES FROM DRAWING TO DRAWING OF
+    /// THE SAME SCREEN (macOS 26; cause not established). The authenticator code field measured
+    /// 33 and 36 points tall on CI (#193), the supervise note box 50 and 56 (#149), with the
+    /// text at the same offset from the top in both, so the extra is all below it. Held to the
+    /// taller line, both draw alike. A field that grows past `lines` grows as before.
+    func districtFieldLines(_ lines: Int) -> some View {
+        frame(minHeight: CGFloat(lines) * DistrictFieldLine.height, alignment: .topLeading)
+    }
+}
+
+/// The taller of the two heights macOS gives a line of a 14 or 15 point field
+/// (``View/districtFieldLines(_:)``).
+enum DistrictFieldLine {
+    static let height: CGFloat = 20
 }

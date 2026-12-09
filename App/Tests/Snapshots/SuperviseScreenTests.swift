@@ -52,8 +52,9 @@ final class SuperviseScreenTests: ScreenSnapshotCase {
 
     /// A note being typed for the receptionist.
     ///
-    /// ⚠️ THE NOTE BOX IS NEVER DRAWN EMPTY HERE: empty, the multiline box settles at one of two
-    /// heights from run to run (#149), and a typed note fixes its height by its content.
+    /// ⚠️ A TYPED NOTE DID NOT FIX THE BOX'S HEIGHT: its line still came out 17 or 20 points from
+    /// run to run (#149, run 47973110816). The box now holds two lines of the taller height
+    /// (``View/districtFieldLines(_:)``); the note stays so the images show one being typed.
     private static let note = "Offer the Thursday 2pm slot."
 
     func testArrival() async throws {

@@ -170,6 +170,7 @@ struct SuperviseWhisperCard: View {
             axis: .vertical
         )
         .lineLimit(2 ... 5)
+        .districtFieldLines(2)
         .disabled(model.sending)
         .districtField()
         .accessibilityIdentifier(A11yID.Live.whisperField)
