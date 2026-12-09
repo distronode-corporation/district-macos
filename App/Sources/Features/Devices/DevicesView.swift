@@ -60,6 +60,13 @@ struct DevicesView: View {
         _model = State(initialValue: DevicesModel(container: container))
     }
 
+    /// For previews and tests: a model built elsewhere, so the states after a revoke can be
+    /// drawn (#141), as `DeleteAccountView` takes its model.
+    init(model: DevicesModel, session: SessionModel) {
+        self.session = session
+        _model = State(initialValue: model)
+    }
+
     private var colors: DistrictColors {
         .resolve(colorScheme)
     }
