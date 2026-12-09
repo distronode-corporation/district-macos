@@ -110,6 +110,34 @@ final class SettingsModelStateTests: XCTestCase {
         XCTAssertTrue(model.wouldSaveEmpty)
     }
 
+    /// ⚠️ SAVED, BUT THE READ BACK FAILED: the drafts stay, since they are what was written, and
+    /// the notice says the screen may be out of date rather than that nothing saved (#140).
+    func testADirectorySaveWhoseReadBackFailsIsSavedButStale() async throws {
+        let (model, transport) = await directory(
+            [Self.configThenRefused] + Self.directoryWrite(.fixture("mobile/district-directory-patch.json"))
+        )
+        let first = try XCTUnwrap(model.drafts?.first)
+        model.editName(first.id, "Front desk")
+        await model.saveDirectory()
+        XCTAssertTrue(isStale(model.save), "\(model.save) \(transport.sentRequests)")
+        XCTAssertEqual(writes(transport).count, 1)
+        XCTAssertEqual(model.drafts?.first?.name, "Front desk")
+    }
+
+    /// The recorded configuration, then a refused read: the read before a write answers and
+    /// the read back after it fails (#140).
+    private static let configThenRefused: FixtureTransport.Rule = .get(
+        "\(api)/workspace/config",
+        .sequence([.fixture("mobile/district-workspace-config.json"), .status(500)])
+    )
+
+    private func isStale(_ state: SettingsSaveState) -> Bool {
+        if case .savedButStale = state {
+            return true
+        }
+        return false
+    }
+
     func testARefusedDirectorySaveKeepsTheEdits() async throws {
         let (model, _) = await directory(Self.directoryWrite(.status(500)))
         let first = try XCTUnwrap(model.drafts?.first)

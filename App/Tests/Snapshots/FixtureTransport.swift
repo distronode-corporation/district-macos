@@ -36,6 +36,10 @@ final class FixtureTransport: HTTPTransport, @unchecked Sendable {
         /// Other scalars keep their recorded values, so a route whose answer is mostly scalars
         /// is answered with the service's own new-workspace recording instead (`ScreenRules.empty`).
         case emptied(String)
+        /// One reply per request the rule matches, in order, the last one repeating: a read
+        /// that answers before a write and fails after it, for a model's "saved, but this
+        /// screen could not refresh" state (#140). Nested sequences are not supported.
+        indirect case sequence([Reply])
     }
 
     /// ⚠️ THE PATTERN IS KEPT AS TEXT AND COMPILED PER MATCH: a compiled `Regex` is not
@@ -55,6 +59,8 @@ final class FixtureTransport: HTTPTransport, @unchecked Sendable {
     private var lastActivity = Date()
     private var unanswered: [String] = []
     private var sent: [String] = []
+    /// How many requests each rule (by its index in ``rules``) has answered, for `.sequence`.
+    private var answered: [Int: Int] = [:]
 
     /// - Parameter rules: tried in order, first match wins, so a specific path goes before a
     ///   general one.
@@ -92,7 +98,7 @@ final class FixtureTransport: HTTPTransport, @unchecked Sendable {
                 lastActivity = Date()
             }
         }
-        guard let rule = rules.first(where: { rule in
+        guard let index = rules.firstIndex(where: { rule in
             (rule.method == nil || rule.method == request.method)
                 && (rule.op == nil || rule.op == op)
                 && path.wholeMatch(of: Self.compile(rule.pattern)) != nil
@@ -100,7 +106,11 @@ final class FixtureTransport: HTTPTransport, @unchecked Sendable {
             lock.withLock { unanswered.append(line) }
             return Self.envelope(404, code: "not_found")
         }
-        return try Self.response(rule.reply, french: Self.isFrench(request))
+        let turn: Int = lock.withLock {
+            defer { answered[index, default: 0] += 1 }
+            return answered[index, default: 0]
+        }
+        return try Self.response(Self.reply(rules[index].reply, turn: turn), french: Self.isFrench(request))
     }
 
     fileprivate static func compile(_ pattern: String) -> Regex<AnyRegexOutput> {
@@ -124,8 +134,18 @@ final class FixtureTransport: HTTPTransport, @unchecked Sendable {
         return language?.lowercased().hasPrefix("fr") == true
     }
 
+    /// The reply for a rule's `turn`th match (0 first): a sequence's entry, its last one
+    /// repeating, or the reply itself.
+    static func reply(_ reply: Reply, turn: Int) -> Reply {
+        guard case let .sequence(replies) = reply, let last = replies.last else { return reply }
+        return turn < replies.count ? replies[turn] : last
+    }
+
     private static func response(_ reply: Reply, french: Bool) throws -> HTTPResponse {
         switch reply {
+        case .sequence:
+            // `reply(_:turn:)` resolves a sequence first; one inside another is not supported.
+            preconditionFailure("a .sequence inside a .sequence")
         case let .localized(en, fr):
             return try ok(Fixtures.data(french ? fr : en))
         case let .emptied(name):
