@@ -53,6 +53,9 @@ final class FixtureTransport: HTTPTransport, @unchecked Sendable {
         /// The `op` a JSON body must carry, for the scheduling admin proxy, which sends every
         /// read and write to one path and names the operation in the body.
         var op: String?
+        /// Query items the request must carry, each with this value (others may be present too),
+        /// for two reads of one path told apart by their query (#147).
+        var query: [String: String] = [:]
         let reply: Reply
     }
 
@@ -104,6 +107,7 @@ final class FixtureTransport: HTTPTransport, @unchecked Sendable {
         guard let index = rules.firstIndex(where: { rule in
             (rule.method == nil || rule.method == request.method)
                 && (rule.op == nil || rule.op == op)
+                && Self.carries(rule.query, in: request.url)
                 && path.wholeMatch(of: Self.compile(rule.pattern)) != nil
         }) else {
             lock.withLock { unanswered.append(line) }
@@ -122,6 +126,19 @@ final class FixtureTransport: HTTPTransport, @unchecked Sendable {
             return try Regex(pattern)
         } catch {
             preconditionFailure("not a regular expression: \(pattern) (\(error))")
+        }
+    }
+
+    /// True when the URL's query has every item in `wanted`, each with that value.
+    ///
+    /// ⚠️ A RULE MATCHES ON THE PATH, AND ON THE QUERY ONLY WHEN IT NAMES ONE: one thread's
+    /// draft and the workspace's draft list are both `GET /api/district/messages/drafts`, told
+    /// apart by `threadKey` alone.
+    private static func carries(_ wanted: [String: String], in url: URL) -> Bool {
+        guard !wanted.isEmpty else { return true }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        return wanted.allSatisfy { name, value in
+            items.contains { $0.name == name && $0.value == value }
         }
     }
 
@@ -209,6 +226,11 @@ extension FixtureTransport.Rule {
     /// A rule for a path matched whole by `pattern`, a regular expression (`[^/]+` for an id).
     static func get(_ pattern: String, _ reply: FixtureTransport.Reply) -> Self {
         Self(method: .get, pattern: pattern, op: nil, reply: reply)
+    }
+
+    /// A GET of `pattern` whose query carries every item in `query`, each with that value.
+    static func get(_ pattern: String, query: [String: String], _ reply: FixtureTransport.Reply) -> Self {
+        Self(method: .get, pattern: pattern, op: nil, query: query, reply: reply)
     }
 
     static func any(_ pattern: String, _ reply: FixtureTransport.Reply) -> Self {
