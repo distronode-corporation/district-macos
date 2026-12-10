@@ -1,0 +1,9 @@
+- « Terminer la configuration » ouvre les étapes de configuration dans l'application : trouvez votre entreprise, choisissez le nom, le message d'accueil et la voix de votre réceptionniste, ajoutez ce que les appelants doivent savoir et choisissez la façon de répondre aux appels.
+- Activez ou désactivez la vérification en deux étapes depuis Compte, avec une application d'authentification et des codes de récupération.
+- Supprimez votre compte depuis Compte. L'application indique d'abord ce qui est supprimé et ce qui est conservé, puis vous vous reconnectez et entrez votre adresse courriel pour confirmer.
+- Une nouvelle connexion pendant que l'application actualise votre session n'est plus perdue. Si une demande était en cours à ce moment, l'application vous invite à réessayer.
+- Une conversation s'ouvre à son message le plus récent.
+- L'analytique d'un nouvel espace de travail indique qu'il n'y a eu aucun appel au lieu d'afficher un graphique vide.
+- HQ affiche le gras, l'italique et le code dans ses réponses au lieu des astérisques.
+- En français, le calendrier pour reporter un rendez-vous affiche les mois et les jours en français. En anglais, le mois d'utilisation est écrit en toutes lettres et les minutes sont groupées.
+- Petites corrections : un appel ne continue plus de se joindre après que vous l'avez quitté, chaque avertissement après la libération d'un numéro est sur sa propre ligne, chaque étape de configuration s'ouvre en haut, et la zone de consigne d'appel et le champ du code d'authentification gardent une hauteur stable.
