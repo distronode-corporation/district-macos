@@ -5,5 +5,5 @@
 - Une conversation s'ouvre à son message le plus récent.
 - L'analytique d'un nouvel espace de travail indique qu'il n'y a eu aucun appel au lieu d'afficher un graphique vide.
 - HQ affiche le gras, l'italique et le code dans ses réponses au lieu des astérisques.
-- En français, le calendrier pour reporter un rendez-vous affiche les mois et les jours en français. En anglais, le mois d'utilisation est écrit en toutes lettres et les minutes sont groupées.
-- Petites corrections : un appel ne continue plus de se joindre après que vous l'avez quitté, chaque avertissement après la libération d'un numéro est sur sa propre ligne, chaque étape de configuration s'ouvre en haut, et la zone de consigne d'appel et le champ du code d'authentification gardent une hauteur stable.
+- En français, le calendrier pour reporter un rendez-vous affiche les mois et les jours en français. En anglais, le mois d'utilisation s'affiche par son nom plutôt qu'en chiffres, et les minutes sont groupées.
+- Petites corrections : l'application cesse de rejoindre une salle si vous la quittez pendant la connexion, chaque avertissement après la libération d'un numéro est sur sa propre ligne, chaque étape de configuration s'ouvre en haut, et la zone de consigne d'appel et le champ du code d'authentification gardent une hauteur stable.

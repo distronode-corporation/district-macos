@@ -177,10 +177,10 @@ From [#129](https://github.com/distronode-corporation/district-macos/issues/129)
 - A new workspace's Analytics says there were no calls instead of drawing an empty chart.
 - HQ shows bold, italics and code in its replies instead of asterisks.
 - In French, the reschedule calendar's month and day names are in French. In English, the
-  usage month is written out and minutes are grouped.
-- Smaller fixes: a call no longer keeps joining after you leave it, each warning after
-  releasing a number is on its own line, every setup step opens at its top, and the call note
-  box and the authenticator code field keep a steady height.
+  usage month shows its name instead of numbers, and minutes are grouped.
+- Smaller fixes: leaving a meeting room while it is still connecting stops the join, each
+  warning after releasing a number is on its own line, every setup step opens at its top,
+  and the call note box and the authenticator code field keep a steady height.
 
 ## [3.3.0] - 2026-11-06
 
