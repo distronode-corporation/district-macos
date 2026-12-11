@@ -128,13 +128,16 @@ final class AccountSheetScreenTests: ScreenSnapshotCase {
         .get("/api/auth/mfa", .fixture("mobile/district-mfa-status.json")),
     ]
 
+    /// The recorded status edited to off.
+    private static let offStatus: FixtureTransport.Reply = .edited("mobile/district-mfa-status.json") { status in
+        status["enrolled"] = false
+        status["enrolledAt"] = NSNull()
+        status["backupCodesRemaining"] = 0
+    }
+
     /// ⚠️ THE RECORDED STATUS IS ON; turning it on starts from off, so these answers say off.
     private static let off: [FixtureTransport.Rule] = [
-        .get("/api/auth/mfa", .edited("mobile/district-mfa-status.json") { status in
-            status["enrolled"] = false
-            status["enrolledAt"] = NSNull()
-            status["backupCodesRemaining"] = 0
-        }),
+        .get("/api/auth/mfa", offStatus),
         .any("/api/auth/mfa/enroll", .fixture("mobile/district-mfa-enroll.json")),
         .any("/api/auth/mfa/confirm", .fixture("mobile/district-mfa-confirm.json")),
     ]
@@ -216,6 +219,29 @@ final class AccountSheetScreenTests: ScreenSnapshotCase {
             Self.twoStep(app) { model in
                 model.begin(.turnOff)
                 model.usePassword()
+            }
+        }
+        // Turned off: the disable accepted, and the status read after it says off, so the
+        // notice and the status agree (#131). The status route answers on for the sheet's own
+        // read and off for the read after the change.
+        let turningOff: [FixtureTransport.Rule] = [
+            .get("/api/auth/mfa", .sequence([.fixture("mobile/district-mfa-status.json"), Self.offStatus])),
+            .any("/api/auth/mfa/disable", .fixture("mobile/district-mfa-disable.json")),
+        ]
+        for locale in [L10nLocale.en, .frCA] {
+            try await assertView(
+                Self.named("turned-off", locale),
+                rules: turningOff + ScreenRules.loaded,
+                locale: locale,
+                size: Self.twoStepSize
+            ) { app in
+                Self.twoStep(app) { model in
+                    model.begin(.turnOff)
+                    await model.reauthenticate(with: .google)
+                    XCTAssertEqual(model.notice, TwoStepCopy.turnedOff)
+                    XCTAssertEqual(model.status?.enrolled, false)
+                    XCTAssertEqual(model.step, .overview)
+                }
             }
         }
         try await assertView(
