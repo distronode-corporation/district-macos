@@ -1,7 +1,7 @@
 {
-  "signed_off_by": "Sean Dean, 2026-11-06",
-  "release": "v3.3.0",
-  "commit": "6a4805edf96baecf16cc6c5b9cdbc549d147652b",
+  "signed_off_by": "Sean Dean, by approving the 3.4.0 release pull request",
+  "release": "v3.4.0",
+  "commit": "90bfe56f18f12445858b125bde9b90fbf9de12fa",
   "catalogs": [
     {
       "path": "l10n/infoplist.toml",
@@ -9,7 +9,7 @@
     },
     {
       "path": "l10n/macos.toml",
-      "sha256": "d2d6e5321ff8ddb066f3d1ad314b17a77b44ad2c5ead80177bfc03c57e875cb9"
+      "sha256": "b2cc5536825ae3262f7c5e098d70543e3910e3ef233b8fd2e6e64664c5dd6cf7"
     },
     {
       "path": "l10n/push.toml",

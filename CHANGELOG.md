@@ -137,6 +137,7 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
   (`/dashboard/district/studio/integrations`) to a Studio destination, for an app that draws that
   screen; this one does not, so `AppLinkRouting.outcome(for:)` keeps sending it to the browser,
   as before (`test_MAC_STUDIOLINK_05`).
+- Sparkle 2.10.1 (from 2.10.0) in the direct download (#194).
 
 ### Fixed
 
@@ -149,6 +150,37 @@ From [#129](https://github.com/distronode-corporation/district-macos/issues/129)
   "2026-08") and minutes are grouped ("1,204.25"), as in French (#144, merged in #155).
 - HQ: the console's inline Markdown is rendered (bold, italics, code), with no link to click,
   instead of showing its asterisks. A fenced block is kept as sent (#145).
+
+- Calls: a room join ends if a leave or an audio yield lands during one of its awaits, as on
+  district-ios (#115).
+- Thread: a conversation opens at its newest message; a history at its end scrolls back to
+  its end when its height changes, and one scrolled up keeps its place (#162, fixes #159).
+- Analytics: a window where every day is zero shows "No calls in this window." where the
+  chart would be, not a flat chart (#182, fixes #180).
+- Setup wizard: a new step opens at the very top of its content, not 16 points below it
+  (#181, fixes #164).
+- Fields: the supervise note box and the authenticator code field hold the taller line
+  height, so they draw the same on every run (#200, fixes #149 and #193).
+
+## [3.4.0] - 2026-12-10
+
+- Finish setting up opens the setup steps in the app: find your business, choose your
+  receptionist's name, greeting and voice, add what callers should know, and choose how calls
+  are answered.
+- Turn two-step verification on or off from Account, with an authenticator app and recovery
+  codes.
+- Delete your account from Account. The app first says what is deleted and what is kept, then
+  you sign in again and type your email address to confirm.
+- Signing in again while the app refreshes your session no longer loses the new sign-in. If a
+  request was running at that moment, the app asks you to try again.
+- A conversation opens at its newest message.
+- A new workspace's Analytics says there were no calls instead of drawing an empty chart.
+- HQ shows bold, italics and code in its replies instead of asterisks.
+- In French, the reschedule calendar's month and day names are in French. In English, the
+  usage month shows its name instead of numbers, and minutes are grouped.
+- Smaller fixes: leaving a meeting room while it is still connecting stops the join, each
+  warning after releasing a number is on its own line, every setup step opens at its top,
+  and the call note box and the authenticator code field keep a steady height.
 
 ## [3.3.0] - 2026-11-06
 
