@@ -36,6 +36,12 @@ struct KnowledgeView: View {
         ))
     }
 
+    /// For previews and tests: a model built elsewhere, so the states after a write can be
+    /// drawn (#141), as `DeleteAccountView` takes its model.
+    init(model: KnowledgeModel) {
+        _model = State(initialValue: model)
+    }
+
     private var colors: DistrictColors {
         .resolve(colorScheme)
     }

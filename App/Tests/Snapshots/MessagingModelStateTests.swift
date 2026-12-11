@@ -5,9 +5,8 @@ import XCTest
 /// The messaging accounts model driven through its writes and the credential probe, answered
 /// by the service's recorded responses (`contracts/`).
 ///
-/// ⚠️ UNIT TESTS, NOT IMAGES: ``MessagingView`` builds its model in its own `@State`, so a
-/// screen snapshot can only show the list its first read settles into. The states after a
-/// write or a probe are pinned on the model.
+/// ⚠️ UNIT TESTS: the states after a write or a probe are pinned on the model. A refused
+/// default and a default saved with a failed read back are also drawn (``ScreenActionStateTests``).
 ///
 /// ⚠️ EACH TEST ANSWERS ITS ONE KIND OF WRITE WITH ONE RECORDING, matched as any request on a
 /// messaging path after `ScreenRules.loaded`: the list's own GET matches the `.get` rule there

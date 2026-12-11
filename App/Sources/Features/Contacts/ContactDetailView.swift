@@ -36,6 +36,29 @@ struct ContactDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     init(container: AppContainer, workspaceId: String, role: WorkspaceRole?, contactId: String) {
+        self.init(
+            model: ContactDetailModel(
+                container: container,
+                workspaceId: workspaceId,
+                contactId: contactId,
+                role: role
+            ),
+            container: container,
+            workspaceId: workspaceId,
+            role: role,
+            contactId: contactId
+        )
+    }
+
+    /// For previews and tests: a model built elsewhere, so the states after a mutation can be
+    /// drawn (#141), as `DeleteAccountView` takes its model.
+    init(
+        model: ContactDetailModel,
+        container: AppContainer,
+        workspaceId: String,
+        role: WorkspaceRole?,
+        contactId: String
+    ) {
         self.workspaceId = workspaceId
         self.contactId = contactId
         self.role = role
@@ -43,14 +66,7 @@ struct ContactDetailView: View {
         _videoCall = State(
             initialValue: ContactVideoCallModel(container: container, workspaceId: workspaceId, role: role)
         )
-        _model = State(
-            initialValue: ContactDetailModel(
-                container: container,
-                workspaceId: workspaceId,
-                contactId: contactId,
-                role: role
-            )
-        )
+        _model = State(initialValue: model)
     }
 
     var body: some View {
