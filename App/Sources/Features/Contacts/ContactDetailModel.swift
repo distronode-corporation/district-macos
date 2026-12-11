@@ -43,12 +43,6 @@ enum ContactDetailState {
 @MainActor
 @Observable
 final class ContactDetailModel {
-    /// ⚠️ 2.5s, MATCHING THE WEB CONSOLE'S OWN DGI POLL. Not tuned independently:
-    /// the two surfaces poll the same route against the same database, and a
-    /// shorter interval here would put a load on it that nothing server-side was
-    /// sized for.
-    private static let pollInterval = Duration.milliseconds(2500)
-
     private(set) var state: ContactDetailState = .loading
 
     /// ⛔ THE POLL'S RESTART TOKEN, AND IT IS WHAT KEEPS THE LOOP STRUCTURED.
@@ -71,11 +65,25 @@ final class ContactDetailModel {
     private let contacts: ContactsRepository
     private let workspaceId: String
     private let contactId: String
+    /// ⚠️ 2.5s, MATCHING THE WEB CONSOLE'S OWN DGI POLL. Not tuned independently:
+    /// the two surfaces poll the same route against the same database, and a
+    /// shorter interval here would put a load on it that nothing server-side was
+    /// sized for.
+    ///
+    /// A test passes a short one so the poll's stop conditions run in milliseconds (#142).
+    private let pollInterval: Duration
 
-    init(container: AppContainer, workspaceId: String, contactId: String, role: WorkspaceRole?) {
+    init(
+        container: AppContainer,
+        workspaceId: String,
+        contactId: String,
+        role: WorkspaceRole?,
+        pollInterval: Duration = .milliseconds(2500)
+    ) {
         contacts = container.contacts
         self.workspaceId = workspaceId
         self.contactId = contactId
+        self.pollInterval = pollInterval
         canMutate = WorkspaceRole.allowsMutation(role)
     }
 
@@ -141,7 +149,7 @@ final class ContactDetailModel {
     func pollWhileEnriching() async {
         while isEnriching {
             do {
-                try await Task.sleep(for: Self.pollInterval)
+                try await Task.sleep(for: pollInterval)
             } catch {
                 // Cancelled: the view went away, or a newer generation replaced
                 // this task. Either way nothing here should keep reading.
