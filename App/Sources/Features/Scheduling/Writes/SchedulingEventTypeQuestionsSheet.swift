@@ -180,6 +180,8 @@ struct SchedulingEventTypeQuestionsSheet: View {
                 }
             }
             .pickerStyle(.menu)
+            // The field's heading above already names it; the label stays for VoiceOver (#188).
+            .labelsHidden()
             .accessibilityIdentifier(A11yID.SchedulingWrites.questionsType)
         }
         Toggle(
