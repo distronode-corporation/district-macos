@@ -5,9 +5,9 @@ import XCTest
 /// The contact detail model driven through its four mutations and their failures, answered by
 /// the service's recorded responses (`contracts/`).
 ///
-/// ⚠️ UNIT TESTS, NOT IMAGES: ``ContactDetailView`` builds its model in its own `@State`, so a
-/// screen snapshot can only show the state its first read settles into (the detail suite draws
-/// that). The states after a rename, an enrich, a clear or a delete are pinned on the model.
+/// ⚠️ UNIT TESTS: the states after a rename, an enrich, a clear or a delete, and the dossier
+/// poll's stop conditions, are pinned on the model. A refused rename is also drawn
+/// (``ScreenActionStateTests``).
 @MainActor
 final class ContactDetailModelStateTests: XCTestCase {
     private static let api = "/api/district"
@@ -27,7 +27,12 @@ final class ContactDetailModelStateTests: XCTestCase {
     /// The recorded contact with its dossier status set to `status`, for the states the
     /// recording (`complete`) does not reach: nothing stored yet, or a crawl in flight.
     private static func detail(dgiStatus status: String?) -> FixtureTransport.Rule {
-        .get("\(api)/contacts/get", .edited("mobile/district-contact-detail.json") { body in
+        .get("\(api)/contacts/get", contact(dgiStatus: status))
+    }
+
+    /// The recorded contact's body with its dossier status set to `status`.
+    private static func contact(dgiStatus status: String?) -> FixtureTransport.Reply {
+        .edited("mobile/district-contact-detail.json") { body in
             var contact = body["contact"] as? [String: Any] ?? [:]
             contact["dgiStatus"] = status ?? NSNull()
             if status == nil {
@@ -35,12 +40,22 @@ final class ContactDetailModelStateTests: XCTestCase {
                 contact["company"] = NSNull()
             }
             body["contact"] = contact
-        })
+        }
+    }
+
+    /// The contact read answered with `replies` in turn, the last one repeating.
+    private static func detail(_ replies: [FixtureTransport.Reply]) -> FixtureTransport.Rule {
+        .get("\(api)/contacts/get", .sequence(replies))
+    }
+
+    private func reads(_ transport: FixtureTransport) -> Int {
+        transport.sentRequests.count { $0 == "GET \(Self.api)/contacts/get" }
     }
 
     private func model(
         _ rules: [FixtureTransport.Rule],
-        role: WorkspaceRole? = .agency
+        role: WorkspaceRole? = .agency,
+        pollInterval: Duration = .milliseconds(1)
     ) async -> (ContactDetailModel, FixtureTransport) {
         let transport = FixtureTransport(rules: rules)
         let defaults = UserDefaults(suiteName: "contact.\(UUID().uuidString)") ?? .standard
@@ -49,7 +64,8 @@ final class ContactDetailModelStateTests: XCTestCase {
             container: app.container,
             workspaceId: app.workspaceId,
             contactId: Self.contactId,
-            role: role
+            role: role,
+            pollInterval: pollInterval
         )
         await model.load()
         return (model, transport)
@@ -108,6 +124,59 @@ final class ContactDetailModelStateTests: XCTestCase {
         XCTAssertTrue(model.isEnriching)
         XCTAssertFalse(model.isEnrichable)
         XCTAssertEqual(model.pollGeneration, 1)
+    }
+
+    // MARK: - The dossier poll (#142)
+
+    /// The poll re-reads through every in-flight status and stops on the first terminal one:
+    /// crawling on the first read, synthesizing on the next, then complete, and no read after.
+    func testThePollReReadsUntilTheDossierSettles() async {
+        let (model, transport) = await model([
+            Self.detail([
+                Self.contact(dgiStatus: DgiStatus.crawling),
+                Self.contact(dgiStatus: DgiStatus.synthesizing),
+                Self.contact(dgiStatus: DgiStatus.complete),
+            ]),
+        ] + Self.loaded)
+        XCTAssertTrue(model.isEnriching)
+        await model.pollWhileEnriching()
+        XCTAssertEqual(reads(transport), 3, "\(transport.sentRequests)")
+        XCTAssertEqual(loaded(model)?.contact.dgiStatus, DgiStatus.complete)
+        XCTAssertFalse(model.isEnriching)
+        XCTAssertEqual(model.pollGeneration, 1)
+    }
+
+    /// ⛔ A FAILED TICK STOPS THE POLL, SILENTLY: no read after it, the contact still on
+    /// screen with its last status, and no failure sentence for a read nobody asked for.
+    func testAFailedTickStopsThePollSilently() async {
+        let (model, transport) = await model([
+            Self.detail([Self.contact(dgiStatus: DgiStatus.crawling), .status(500)]),
+        ] + Self.loaded)
+        await model.pollWhileEnriching()
+        XCTAssertEqual(reads(transport), 2, "\(transport.sentRequests)")
+        XCTAssertEqual(loaded(model)?.contact.dgiStatus, DgiStatus.crawling)
+        XCTAssertNil(loaded(model)?.mutationFailure)
+        XCTAssertTrue(model.isEnriching)
+    }
+
+    /// ⛔ IT WAITS BEFORE THE FIRST READ, so a poll cancelled during its wait (the view went
+    /// away) sends nothing at all.
+    func testACancelledPollSendsNoRead() async {
+        let (model, transport) = await model(
+            [Self.detail(dgiStatus: DgiStatus.crawling)] + Self.loaded,
+            pollInterval: .seconds(60)
+        )
+        let poll = Task { await model.pollWhileEnriching() }
+        poll.cancel()
+        await poll.value
+        XCTAssertEqual(reads(transport), 1, "\(transport.sentRequests)")
+    }
+
+    /// Nothing in flight: the poll returns at once without a read.
+    func testNoPollWhenNothingIsInFlight() async {
+        let (model, transport) = await model(Self.loaded)
+        await model.pollWhileEnriching()
+        XCTAssertEqual(reads(transport), 1, "\(transport.sentRequests)")
     }
 
     // MARK: - Mutations

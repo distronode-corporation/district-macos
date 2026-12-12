@@ -174,6 +174,8 @@ struct SchedulingAvailabilityOverridesSheet: View {
                 }
             }
             .pickerStyle(.menu)
+            // The field's heading above already names it; the label stays for VoiceOver (#188).
+            .labelsHidden()
         }
         SchedulingWriteField(
             label: form.isCustomHours
