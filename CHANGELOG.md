@@ -138,6 +138,11 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
   screen; this one does not, so `AppLinkRouting.outcome(for:)` keeps sending it to the browser,
   as before (`test_MAC_STUDIOLINK_05`).
 - Sparkle 2.10.1 (from 2.10.0) in the direct download (#194).
+- LiveKit `exactVersion` 2.21.0 (from 2.17.0), the same pin as district-ios (#174). It brings
+  WebRTC 150.7871.10 and moves LiveKit's FFI binary to `livekit-ffi-xcframework` 0.13.4. The API
+  this app calls is unchanged; the room now opens one peer connection by default (falling back
+  to two), reconnects sooner after a network loss, and fixes data messages lost at join. Rooms
+  already used `encryptionOptions`, so nothing changes in how they are encrypted.
 
 ### Fixed
 
