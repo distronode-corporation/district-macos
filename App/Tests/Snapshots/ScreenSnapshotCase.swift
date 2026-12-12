@@ -164,14 +164,57 @@ class ScreenSnapshotCase: XCTestCase {
         return try XCTUnwrap(window?.contentView, "no window was drawn")
     }
 
-    /// Steps a subclass scheduled for the state being drawn (a tab chosen, text typed into a
-    /// field once the screen's own read has answered), awaited after the view is hosted and
-    /// before the harness waits for quiet and takes the drawing. A subclass that schedules
-    /// steps overrides this and reports a step that never ran.
+    /// Steps scheduled for the state being drawn (``afterLoad(_:file:line:then:)``: a tab chosen,
+    /// text typed, a write sent once the screen's own read has answered), awaited after the view
+    /// is hosted and before the harness waits for quiet and takes the drawing. A step that never
+    /// ran fails this state's test, not whichever test happens to be running when its wait gives
+    /// up (#137).
     ///
     /// ⛔ BEFORE THE SETTLE, NEVER AFTER THE COMPARISON: the settle waits only for the network
     /// to go quiet, so a step still pending then was drawn as the state before it (#137).
-    func runScheduledSteps() async {}
+    func runScheduledSteps() async {
+        let steps = pendingSteps
+        pendingSteps = []
+        for step in steps {
+            let ran = await step.task.value
+            if !ran {
+                XCTFail("the screen's own read never answered, so its step never ran", file: step.file, line: step.line)
+            }
+        }
+    }
+
+    /// Run `step` once `ready` holds, which is the screen's own read having answered.
+    ///
+    /// ⚠️ BOUNDED, like the harness's settle: a read that has not answered after ten seconds
+    /// gives up and `step` never runs, since a step that indexes the rows it waited for would
+    /// trap on an empty list. ``runScheduledSteps()`` awaits the wait before the harness
+    /// settles and draws the state, and fails the state if the step did not run.
+    func afterLoad(
+        _ ready: @autoclosure @escaping @MainActor () -> Bool,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        then step: @escaping @MainActor () async -> Void
+    ) {
+        let task = Task { @MainActor in
+            let deadline = Date().addingTimeInterval(10)
+            while !ready() {
+                guard Date() < deadline else { return false }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            await step()
+            return true
+        }
+        pendingSteps.append(PendingStep(task: task, file: file, line: line))
+    }
+
+    /// A step ``afterLoad(_:file:line:then:)`` scheduled, and where it was asked for.
+    private struct PendingStep {
+        let task: Task<Bool, Never>
+        let file: StaticString
+        let line: UInt
+    }
+
+    private var pendingSteps: [PendingStep] = []
 
     /// When the last drawing was taken, for a test that checks what happened before it.
     private(set) var lastDrawnAt: Date?

@@ -85,21 +85,6 @@ class SchedulingSheetSnapshotCase: ScreenSnapshotCase {
         }
     }
 
-    /// ⛔ EVERY STEP THIS STATE SCHEDULED IS AWAITED BEFORE IT IS DRAWN (the harness calls this
-    /// between hosting the view and settling it), so the drawing is the state after the step,
-    /// and a step that never ran fails this state's test, not whichever test happens to be
-    /// running when its wait gives up (#137).
-    override func runScheduledSteps() async {
-        let steps = pendingSteps
-        pendingSteps = []
-        for step in steps {
-            let ran = await step.task.value
-            if !ran {
-                XCTFail("the sheet's own read never answered, so its step never ran", file: step.file, line: step.line)
-            }
-        }
-    }
-
     /// Choose segment `index` of the drawn window's segmented control, as a click on it does:
     /// the control's selection changes and its action is sent, which is what a SwiftUI
     /// `Picker` in the segmented style listens to.
@@ -203,39 +188,6 @@ class SchedulingSheetSnapshotCase: ScreenSnapshotCase {
             )
         }
     }
-
-    /// Run `step` once `ready` holds, which is the sheet's own read having answered.
-    ///
-    /// ⚠️ BOUNDED, like the harness's settle: a read that has not answered after ten seconds
-    /// gives up and `step` never runs, since a step that indexes the rows it waited for would
-    /// trap on an empty list. ``runScheduledSteps()`` awaits the wait before the harness
-    /// settles and draws the state, and fails the state if the step did not run.
-    func afterLoad(
-        _ ready: @autoclosure @escaping @MainActor () -> Bool,
-        file: StaticString = #filePath,
-        line: UInt = #line,
-        then step: @escaping @MainActor () async -> Void
-    ) {
-        let task = Task { @MainActor in
-            let deadline = Date().addingTimeInterval(10)
-            while !ready() {
-                guard Date() < deadline else { return false }
-                try? await Task.sleep(for: .milliseconds(10))
-            }
-            await step()
-            return true
-        }
-        pendingSteps.append(PendingStep(task: task, file: file, line: line))
-    }
-
-    /// A step ``afterLoad(_:file:line:then:)`` scheduled, and where it was asked for.
-    private struct PendingStep {
-        let task: Task<Bool, Never>
-        let file: StaticString
-        let line: UInt
-    }
-
-    private var pendingSteps: [PendingStep] = []
 
     /// A scheduling op answered with a 500 and the service's error envelope: the write's
     /// failure state.

@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 import XCTest
 
-/// The harness itself: a step a state schedules (``SchedulingSheetSnapshotCase/afterLoad(_:file:line:then:)``)
+/// The harness itself: a step a state schedules (``ScreenSnapshotCase/afterLoad(_:file:line:then:)``)
 /// has run before that state is drawn (#137).
 final class ScheduledStepOrderTests: SchedulingSheetSnapshotCase {
     /// A step slower than the harness's settle (which waits only for the network to go quiet)

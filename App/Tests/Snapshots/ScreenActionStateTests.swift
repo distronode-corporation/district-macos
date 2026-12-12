@@ -8,8 +8,8 @@ import XCTest
 ///
 /// ⚠️ CONTACT DETAIL, MESSAGING AND KNOWLEDGE READ IN THEIR OWN `.task` AND RETIRE THEIR NOTICES
 /// THERE, so a model that acted before the view appeared would be put back by that read. Their
-/// action runs once the view's read has answered (``ScreenSnapshotCase/once(_:_:)``), as a click
-/// would.
+/// action runs once the view's read has answered (``ScreenSnapshotCase/afterLoad(_:file:line:then:)``),
+/// as a click would, and is awaited before the drawing.
 final class ScreenActionStateTests: ScreenSnapshotCase {
     private static let size = MarketplaceTabScreenTests.size
 
@@ -101,13 +101,13 @@ final class ScreenActionStateTests: ScreenSnapshotCase {
                     contactId: contactId,
                     role: .agency
                 )
-                Self.once({ Self.isContent(model.state) }, {
+                afterLoad(Self.isContent(model.state)) {
                     await model.rename(to: "Ada Lovelace")
                     guard case let .content(loaded) = model.state else {
                         return XCTFail("the contact left the screen: \(model.state)")
                     }
                     XCTAssertNotNil(loaded.mutationFailure, "the refused rename left no failure")
-                })
+                }
                 return AnyView(ContactDetailView(
                     model: model,
                     container: app.container,
@@ -138,8 +138,8 @@ final class ScreenActionStateTests: ScreenSnapshotCase {
                 locale: locale,
                 size: Self.size
             ) { app in
-                Self.messaging(app) { model in
-                    await model.setDefault(accountId: "acct-telnyx")
+                messaging(app) { model in
+                    await model.setDefault(accountId: "acct-twilio")
                     guard case .failed = model.defaultSave else {
                         return XCTFail("the refused default left \(model.defaultSave)")
                     }
@@ -159,8 +159,8 @@ final class ScreenActionStateTests: ScreenSnapshotCase {
         ] + Self.writes(".*messaging.*", .fixture("mobile/district-messaging-set-default.json"))
             + ScreenRules.loaded
         try await assertView("saved-but-stale-en", rules: rules, size: Self.size) { app in
-            Self.messaging(app) { model in
-                await model.setDefault(accountId: "acct-telnyx")
+            messaging(app) { model in
+                await model.setDefault(accountId: "acct-twilio")
                 guard case .savedButStale = model.defaultSave else {
                     return XCTFail("the default saved with a failed read back left \(model.defaultSave)")
                 }
@@ -169,18 +169,22 @@ final class ScreenActionStateTests: ScreenSnapshotCase {
     }
 
     /// The messaging screen, `action` run on its model once the screen's own read has answered.
-    private static func messaging(
+    /// ⚠️ `acct-twilio`, NOT THE RECORDED DEFAULT (`acct-telnyx`), whose Make default button the
+    /// screen disables: the state is one a click can reach.
+    private func messaging(
         _ app: SignedInApp,
         then action: @escaping @MainActor (MessagingModel) async -> Void
     ) -> AnyView {
         let model = MessagingModel(container: app.container, workspaceId: app.workspaceId, role: .agency)
-        once({
-            if case .ready = model.load {
-                return true
-            }
-            return false
-        }, { await action(model) })
+        afterLoad(Self.isReady(model.load)) { await action(model) }
         return AnyView(MessagingView(model: model).districtTheme())
+    }
+
+    private static func isReady(_ load: MessagingLoadState) -> Bool {
+        if case .ready = load {
+            return true
+        }
+        return false
     }
 
     // MARK: - Knowledge
@@ -197,21 +201,23 @@ final class ScreenActionStateTests: ScreenSnapshotCase {
                 scrolledToRefusal: true
             ) { app in
                 let model = KnowledgeModel(container: app.container, workspaceId: app.workspaceId, role: .agency)
-                Self.once({
-                    if case .ready = model.list {
-                        return true
-                    }
-                    return false
-                }, {
+                afterLoad(Self.isReady(model.list)) {
                     model.editTitle("Holiday hours")
                     model.editContent("Closed on the 25th.")
                     await model.addDocument()
                     guard case .failed = model.addSave else {
                         return XCTFail("the refused add left \(model.addSave)")
                     }
-                })
+                }
                 return AnyView(KnowledgeView(model: model).districtTheme())
             }
         }
+    }
+
+    private static func isReady(_ list: KnowledgeListState) -> Bool {
+        if case .ready = list {
+            return true
+        }
+        return false
     }
 }
