@@ -88,7 +88,7 @@ packages:
   # dynamic one adds about 47 MB (issue linked from CHANGELOG.md `[Unreleased]`).
   LiveKit:
     url: https://github.com/livekit/client-sdk-swift
-    exactVersion: 2.17.0
+    exactVersion: 2.21.0
 
   # ⛔ LINKED BY `DistrictMacDirect` ONLY. The package's single product is a binary
   # XCFramework downloaded from the GitHub release and checked against the checksum in
