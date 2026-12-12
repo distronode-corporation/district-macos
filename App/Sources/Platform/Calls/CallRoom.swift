@@ -111,7 +111,7 @@ final class LiveKitCallRoom: CallRoom, @unchecked Sendable {
 /// ⛔ THE SELECTOR IS SPELLED OUT. `RoomDelegate`'s members are `@objc optional`, so a
 /// signature that does not match is not an error, the callback simply never fires, and the
 /// symptom would be a call that connects and plays nothing. The name here is the SDK's
-/// declaration (`room:remoteParticipant:didPublishTrack:`), checked against 2.17.0.
+/// declaration (`room:remoteParticipant:didPublishTrack:`), checked against 2.21.0.
 ///
 /// ⚠️ A FAILED SUBSCRIBE IS LOGGED, NOT SURFACED. The SDK refuses only when the room is
 /// already gone, and the call's own end reaches the screen through the bridge.
