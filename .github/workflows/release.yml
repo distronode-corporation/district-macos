@@ -127,6 +127,7 @@ jobs:
         run: |
           bash scripts/release-preflight.test.sh
           bash scripts/asc-key.test.sh
+          bash scripts/gsm-secret.test.sh
           python3 scripts/asc_release_test.py
           python3 scripts/appcast_test.py
 
