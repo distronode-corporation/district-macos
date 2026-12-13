@@ -145,7 +145,7 @@ jobs:
       - name: Publish script tests (release-publish.sh notes)
         run: bash scripts/release-publish.test.sh
 
-      # The project each release secret is read from (the owner-grade keys in the restricted
+      # The project each release secret is read from (the release keys in a separate
       # secrets project, the rest in distronode), with a stub curl: no network, no secret.
       - name: Release secret helper tests (gsm-secret.sh)
         run: bash scripts/gsm-secret.test.sh

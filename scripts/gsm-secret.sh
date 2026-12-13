@@ -23,11 +23,10 @@ name="${1:-}"
   echo "FATAL - GSM_ACCESS_TOKEN is unset." >&2
   exit 1
 }
-# ⛔ THE PROJECT FOLLOWS THE NAME. The owner-grade release keys live in the restricted
-# secrets project (distronode-vault); every other release value stays in distronode. The
-# release service account can read each name only in its own project, so a name read from
-# the other one is a 403. Not taken from the environment: an ambient GSM_PROJECT must not
-# send a read to the wrong project.
+# ⛔ THE PROJECT FOLLOWS THE NAME. The four names below live in a separate secrets project;
+# every other release value stays in distronode. The release service account can read each
+# name only in its own project, so a name read from the other one is a 403. Not taken from
+# the environment: an ambient GSM_PROJECT must not send a read to the wrong project.
 case "$name" in
 MACOS_SPARKLE_ED25519_KEY | BRIDGEWATCH_APPLE_DEVELOPER_ID_P12_B64 | \
   BRIDGEWATCH_APPLE_DEVELOPER_ID_P12_PASSWORD | IOS_ASC_API_KEY_P8) project=distronode-vault ;;

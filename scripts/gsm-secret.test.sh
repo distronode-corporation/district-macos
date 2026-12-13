@@ -4,9 +4,9 @@
 #
 #   bash scripts/gsm-secret.test.sh
 #
-# Pins the project each release secret is read from: the owner-grade keys in the
-# restricted secrets project, everything else in distronode. A name read from the wrong
-# project is a 403 at release time, which no other test would see.
+# Pins the project each release secret is read from: the release keys in a separate
+# secrets project, everything else in distronode. A name read from the wrong project is a
+# 403 at release time, which no other test would see.
 #
 # ⚠️ NO `set -e`: some of these cases assert a refusal.
 set -uo pipefail
@@ -68,7 +68,7 @@ VAULT_NAMES="MACOS_SPARKLE_ED25519_KEY BRIDGEWATCH_APPLE_DEVELOPER_ID_P12_B64
 SHARED_NAMES="IOS_ASC_KEY_ID IOS_ASC_ISSUER_ID MACOS_SENTRY_DSN SENTRY_EU_AUTH_TOKEN"
 for n in $VAULT_NAMES; do
   read_one "$n"
-  assert_eq "$URL" "$API/distronode-vault/secrets/$n/versions/latest:access" "$n is read from distronode-vault"
+  assert_eq "$URL" "$API/distronode-vault/secrets/$n/versions/latest:access" "$n is read from the separate project"
 done
 for n in $SHARED_NAMES; do
   read_one "$n"
