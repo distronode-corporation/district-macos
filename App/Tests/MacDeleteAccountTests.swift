@@ -69,6 +69,37 @@ final class MacDeleteAccountTests: XCTestCase {
     func test_MAC_DELETE_05_theButtonRowIsOneHeightAndTreatment() throws {
         try FooterButtons.assertStyled("DeleteAccountView.swift", until: "private var failureLine", expected: 4)
     }
+
+    /// ⛔ AN EARLIER SIGN-OUT'S PENDING REVOKE SURVIVES A DELETION: it names another session,
+    /// which the launch drain still owes, and the outbox holds one entry.
+    func test_MAC_DELETE_06_anEarlierPendingRevokeIsKept() async throws {
+        let harness = await DeletedHarness()
+        try await harness.store.markRevokePending("refresh-0")
+
+        await harness.session.finishDeletedAccount(externalErasurePending: false)
+
+        XCTAssertTrue(harness.transport.requests.isEmpty, "\(harness.transport.paths)")
+        let outbox = try await harness.store.pendingRevokeToken()
+        XCTAssertEqual(outbox, "refresh-0", "the earlier entry is neither sent nor replaced")
+    }
+
+    /// ⛔ THE CORE'S LOCAL-ONLY CLEANUP, NEVER `forget()`: since DistrictCore 9.1.0 `forget()`
+    /// revokes a rescued successor (a refreshed session whose keychain write was refused)
+    /// through the outbox, which for a deleted account is a request and can replace an earlier
+    /// pending revoke. A rescue cannot be staged through this harness, so the call is read.
+    func test_MAC_DELETE_07_theDeletionUsesTheLocalOnlyCleanup() throws {
+        let file = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // App/Tests
+            .deletingLastPathComponent() // App
+            .appendingPathComponent("Sources/AppContainer.swift")
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: file.path), "sources are not beside this test")
+        let code = try SourceComments.stripped(String(contentsOf: file, encoding: .utf8))
+        let start = try XCTUnwrap(code.range(of: "func forgetDeletedAccount() async {"))
+        let end = try XCTUnwrap(code.range(of: "\n    }", range: start.upperBound ..< code.endIndex))
+        let body = String(code[start.upperBound ..< end.lowerBound])
+        XCTAssertTrue(body.contains("coordinator.forgetDeletedAccount()"), body)
+        XCTAssertFalse(body.contains("coordinator.forget("), body)
+    }
 }
 
 /// The bottom row of a sheet drawn in ``MacSheetChrome``: each `Button(` from its `buttons`

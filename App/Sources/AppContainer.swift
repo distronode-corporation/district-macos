@@ -320,11 +320,12 @@ final class AppContainer {
     /// ⛔ NO REVOKE AND NO OUTBOX ENTRY. The account is gone, and a missing account is a revoked
     /// session on the service, so there is nothing left to end there; a revoke that came back
     /// 503 would write an outbox entry retried on every launch for a credential that no longer
-    /// exists. The keychain session and pending slots are cleared by
-    /// ``TokenRefreshCoordinator/forget()``; an outbox entry from an EARLIER sign-out stays,
-    /// since it names another session.
+    /// exists. The keychain session, pending slots and any rescued successor are cleared by
+    /// ``TokenRefreshCoordinator/forgetDeletedAccount()``, never ``TokenRefreshCoordinator/forget()``,
+    /// which revokes a rescued successor through the one-slot outbox; an outbox entry from an
+    /// EARLIER sign-out stays, since it names another session.
     func forgetDeletedAccount() async {
-        await coordinator.forget()
+        await coordinator.forgetDeletedAccount()
     }
 
     // MARK: - Credential closures

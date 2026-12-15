@@ -143,11 +143,13 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
   this app calls is unchanged; the room now opens one peer connection by default (falling back
   to two), reconnects sooner after a network loss, and fixes data messages lost at join. Rooms
   already used `encryptionOptions`, so nothing changes in how they are encrypted.
-- DistrictCore `exactVersion` 9.1.0 (from 9.0.1). A sign-out after a refused token store write
+- DistrictCore `exactVersion` 9.2.0 (from 9.0.1). A sign-out after a refused token store write
   revokes the live session instead of the spent one on disk, and a login over such a session
   revokes it; the contract fixtures add the Claudia voice option; swift-crypto 5.2.0 (from
-  5.1.2) comes through the core's exact pin. swift-asn1 stays 1.7.3, which 9.1.0's
-  `Package.resolved` records too.
+  5.1.2) comes through the core's exact pin. swift-asn1 stays 1.7.3, which 9.2.0's
+  `Package.resolved` records too. After an account deletion the app now clears the session
+  with the core's local-only `forgetDeletedAccount()`, which sends no revoke and leaves an
+  earlier sign-out's pending revoke in place, instead of `forget()`.
 
 ### Fixed
 
