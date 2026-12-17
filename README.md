@@ -7,6 +7,7 @@
 # District AI for Mac
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/15871/badge)](https://www.bestpractices.dev/projects/15871)
+[![OpenSSF Baseline](https://www.bestpractices.dev/projects/15871/baseline)](https://www.bestpractices.dev/projects/15871)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/distronode-corporation/district-macos/badge)](https://scorecard.dev/viewer/?uri=github.com/distronode-corporation/district-macos)
 [![Latest release](https://img.shields.io/github/v/release/distronode-corporation/district-macos?label=release)](https://github.com/distronode-corporation/district-macos/releases/latest)
 [![License: Apache-2.0](https://img.shields.io/github/license/distronode-corporation/district-macos)](LICENSE)
