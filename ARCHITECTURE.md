@@ -51,6 +51,35 @@ Auth entry points sit at the top level: `WebAuthLoginController.swift`,
 `AppleSignInController.swift`, `KeychainTokenStore.swift`,
 `URLSessionHTTPTransport.swift`.
 
+## External interfaces
+
+Everything the app exchanges with anything outside its own process, and where each is
+defined. `project.yml` declares every one the OS needs to know about, for both targets.
+
+- **The District AI HTTP API**: JSON over HTTPS to the service, at `https://www.distronode.com`,
+  through DistrictCore's `ApiClient`, and the live telemetry WebSocket, which carries a ring
+  while the app runs (DistrictCore's ARCHITECTURE.md, "External interfaces", lists both).
+- **Sign-in**: the service's login page in the browser (OAuth 2.0 with PKCE), returning on
+  `districtai://auth`; the Mac App Store build also offers Sign in with Apple.
+- **URL scheme `districtai`** (`CFBundleURLTypes`): `districtai://auth` and
+  `districtai://handoff`, each spent only against the state the app has in flight.
+- **Universal links**: `applinks:www.distronode.com`; a link to the web dashboard opens the
+  matching screen, or the browser.
+- **Push**: APNs notifications, including the Time Sensitive incoming-call alert that rings a
+  Mac where the app has quit; the token is registered with the service (`PushRegistrar`).
+  There is no VoIP push or CallKit on the Mac (`BackgroundRinging`).
+- **Calls**: LiveKit's WebRTC signalling and media to the room the API hands out. WebRTC
+  binds its own UDP sockets for ICE; the app runs no listening service.
+- **The menu bar item and login item**: closing the window keeps the app running behind its
+  menu bar item, and Open at Login registers it as a login item (`SMAppService.mainApp`),
+  off until the user turns it on.
+- **Files**: the app reads only files the user picks (an image to attach or use as a logo, a
+  text file for a knowledge document) and writes none; the session is in the Keychain.
+- **Updates** (Developer ID build only): Sparkle reads the appcast at
+  `https://updates.distronode.com/district/macos/appcast.xml` and installs an update only
+  if it is signed with the EdDSA key the app shipped with (`SUPublicEDKey`). The Mac App Store
+  build has no Sparkle and is updated by the store.
+
 ## Other directories
 
 - `App/Resources/`, `App/Localization/fr-CA.lproj/`, `App/PrivacyInfo.xcprivacy`:
