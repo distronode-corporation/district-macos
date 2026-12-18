@@ -96,11 +96,13 @@ VoiceOver.
 ## Dependencies
 
 Swift packages are pinned to an exact version (`exactVersion`) in `project.yml`, and `ci.yml`
-submits the versions Xcode resolved to GitHub's dependency graph. Dependabot cannot read an
-XcodeGen project, so it proposes only GitHub Actions updates (weekly, once a release is 7 days
-old); the weekly `package-pins.yml` workflow keeps one issue listing every Swift package pin
-that is behind its newest release, and each bump is its own pull request. `ci.yml` runs
-GitHub's dependency review on pull requests. Choosing, pinning and tracking a dependency
+submits the versions Xcode resolved to GitHub's dependency graph, except for a pull request
+from a fork, which cannot submit them, so that pull request's dependency review covers only
+what GitHub finds by itself. Dependabot cannot read an XcodeGen project, so it proposes only
+GitHub Actions updates (weekly, once a release is 7 days old, and security updates as soon as
+an advisory lands); the weekly `package-pins.yml` workflow keeps one issue listing every Swift
+package pin that is behind its newest release, and each bump is its own pull request. `ci.yml`
+runs GitHub's dependency review on pull requests. Choosing, pinning and tracking a dependency
 follows the organization's
 [dependency policy](https://github.com/distronode-corporation/.github/blob/main/GOVERNANCE.md#dependencies).
 
@@ -129,11 +131,14 @@ By contributing you agree that your contribution is licensed under the Apache Li
 section 5 of [the licence](LICENSE) provides. There is no CLA.
 
 Every commit carries a [Developer Certificate of Origin](https://developercertificate.org/)
-sign-off: a `Signed-off-by:` line naming the commit's author, which `git commit -s` adds. It
-certifies that you wrote the change, or otherwise have the right to submit it under the
-project's licence. The `dco` check fails a pull request with a commit that lacks one; add it
-with `git commit --amend --no-edit -s` for the last commit, or
-`git rebase --signoff origin/main` for several, then `git push --force-with-lease`.
-Dependabot's commits in its own pull requests are exempt. The organization's
+sign-off: a `Signed-off-by:` line naming the commit's author, which `git commit -s` adds from
+your git `user.name` and `user.email`, so those must be the commit author's; a commit someone
+else wrote needs their sign-off, not yours. It certifies that you wrote the change, or
+otherwise have the right to submit it under the project's licence. The `dco` check fails a pull
+request with a commit that lacks one; add it with `git commit --amend --no-edit -s` for the
+last commit, or, on a branch with no merge commits, `git rebase --signoff origin/main` for
+several (a rebase drops merge commits, and any change made inside one), then `git push
+--force-with-lease`. Dependabot's commits in its own pull requests are exempt, and so is a
+merge commit that only joins its parents, as GitHub's "Update branch" makes. The organization's
 [CONTRIBUTING.md](https://github.com/distronode-corporation/.github/blob/main/CONTRIBUTING.md#sign-off-developer-certificate-of-origin)
 has the details.
