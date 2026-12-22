@@ -74,7 +74,7 @@ struct DeskView: View {
         .task { await model.load() }
         .districtRefreshable { await model.load() }
         .deskTicketCommandTarget(model: model, composing: $composing)
-        .sheet(isPresented: $composing, onDismiss: { model.ticketFormClosed() }, content: {
+        .sheet(isPresented: $composing, onDismiss: ticketFormClosed, content: {
             DeskComposeSheet(model: model)
                 .macSheetSize(width: 480, height: 560)
         })
@@ -91,6 +91,12 @@ struct DeskView: View {
             )
             .macSheetSize(width: 520, height: 600)
         }
+    }
+
+    /// ⚠️ A NAME RATHER THAN A CLOSURE IN THE CALL: `MacSheetFitTests` reads the first closure
+    /// after `.sheet(` as the sheet's content.
+    private func ticketFormClosed() {
+        model.ticketFormClosed()
     }
 
     /// ⚠️ "NEW TICKET" IS DRAWN ONLY WHEN ``DeskModel/canStartTicket`` SAYS SO, the way the

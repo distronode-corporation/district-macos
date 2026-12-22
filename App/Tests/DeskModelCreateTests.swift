@@ -118,6 +118,27 @@ final class DeskModelCreateTests: XCTestCase {
         XCTAssertEqual(Set(keys).count, 1)
     }
 
+    /// ⛔ ONLY THE TICKET ON ITS WAY KEEPS ITS KEY. An older draft that failed was given up with
+    /// the form, and its words in the next one are a new ticket.
+    func testAFormClosedDuringASubmitDropsTheKeysOfItsOtherDrafts() async throws {
+        let transport = HeldTransport(responses: [(500, "{}"), (500, "{}"), (500, "{}")], holding: 2)
+        let model = Self.model(transport)
+        var changed = Self.draft
+        changed.requesterName = "Ada"
+
+        _ = await model.createTicket(Self.draft)
+        let second = Task { await model.createTicket(changed) }
+        await waitUntil { transport.requestCount == 2 }
+        model.ticketFormClosed()
+        transport.release()
+        _ = await second.value
+        _ = await model.createTicket(Self.draft)
+
+        let keys = try DeskRequestKeys.sent(transport.received)
+        XCTAssertEqual(keys.count, 3)
+        XCTAssertEqual(Set(keys).count, 3)
+    }
+
     /// ⚠️ A FORM THAT WAS CLOSED IS OVER. The same words typed into the next one are a new
     /// ticket, and an old key would make the service drop it.
     func testAReopenedFormGetsANewKey() async throws {
