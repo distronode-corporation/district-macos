@@ -94,7 +94,7 @@ struct DeskView: View {
     }
 
     /// ⚠️ A NAME RATHER THAN A CLOSURE IN THE CALL: `MacSheetFitTests` reads the first closure
-    /// after `.sheet(` as the sheet's content.
+    /// of a presentation as the sheet's content, and reads comments too.
     private func ticketFormClosed() {
         model.ticketFormClosed()
     }
