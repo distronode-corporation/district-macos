@@ -152,9 +152,9 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
   `Package.resolved` records too. After an account deletion the app now clears the session
   with the core's local-only `forgetDeletedAccount()`, which sends no revoke and leaves an
   earlier sign-out's pending revoke in place, instead of `forget()`.
-  With 9.2.2, a token request or a login waits for a core sign-out that has started. After
-  one the app did not live to finish, the next launch wipes the session its recorded revoke
-  names and retries the revoke. A quit during
+  With 9.2.2, a token request or a login waits for a core sign-out that has started. If the
+  app ends after that sign-out recorded its revoke, the next launch removes the old session
+  from the device, keeps the recorded revoke, and retries it. A quit during
   a sign-out can take up to 5 seconds.
 
 ### Fixed
