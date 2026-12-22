@@ -175,8 +175,9 @@ From [#129](https://github.com/distronode-corporation/district-macos/issues/129)
   (#181, fixes #164).
 - Fields: the supervise note box and the authenticator code field hold the taller line
   height, so they draw the same on every run (#200, fixes #149 and #193).
-- Desk: a reply or a new ticket sent again after a failure keeps its idempotency key, so one
-  whose answer was lost is not posted or opened twice. Changed text gets a new key (fixes #218).
+- Desk: a reply or a new ticket sent again after a failure keeps its idempotency key, so the
+  service can recognise one whose answer was lost and not post or open it twice. Changed
+  text gets a new key (fixes #218).
 
 ## [3.4.0] - 2026-12-10
 

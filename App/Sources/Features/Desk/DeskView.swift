@@ -74,7 +74,7 @@ struct DeskView: View {
         .task { await model.load() }
         .districtRefreshable { await model.load() }
         .deskTicketCommandTarget(model: model, composing: $composing)
-        .sheet(isPresented: $composing) {
+        .sheet(isPresented: $composing, onDismiss: { model.ticketFormClosed() }) {
             DeskComposeSheet(model: model)
                 .macSheetSize(width: 480, height: 560)
         }
