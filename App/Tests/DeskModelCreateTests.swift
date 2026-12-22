@@ -100,6 +100,24 @@ final class DeskModelCreateTests: XCTestCase {
         XCTAssertEqual(Set(keys).count, 1, "both send the same ticket")
     }
 
+    /// ⛔ A FORM CLOSED WHILE ITS TICKET IS ON THE WAY IS NOT OVER. The ticket may be opened and
+    /// its answer lost, and the same words sent from the next form are then its retry.
+    func testAFormClosedDuringItsSubmitKeepsTheKey() async throws {
+        let transport = HeldTransport(responses: [(500, "{}"), (500, "{}")])
+        let model = Self.model(transport)
+
+        let first = Task { await model.createTicket(Self.draft) }
+        await waitUntil { transport.requestCount == 1 }
+        model.ticketFormClosed()
+        transport.release()
+        _ = await first.value
+        _ = await model.createTicket(Self.draft)
+
+        let keys = try DeskRequestKeys.sent(transport.received)
+        XCTAssertEqual(keys.count, 2)
+        XCTAssertEqual(Set(keys).count, 1)
+    }
+
     /// ⚠️ A FORM THAT WAS CLOSED IS OVER. The same words typed into the next one are a new
     /// ticket, and an old key would make the service drop it.
     func testAReopenedFormGetsANewKey() async throws {
@@ -117,7 +135,7 @@ final class DeskModelCreateTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private static func model(_ transport: SettingsTransport) -> DeskModel {
+    private static func model(_ transport: some HTTPTransport) -> DeskModel {
         DeskModel(
             desk: DeskRepository(client: ApiClient(
                 baseURL: ApiClient.productionBaseURL,
