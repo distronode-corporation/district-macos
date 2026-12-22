@@ -27,6 +27,11 @@ final class HeldTransport: HTTPTransport, @unchecked Sendable {
         lock.withLock { requests.count }
     }
 
+    /// Every request so far, the held one included.
+    var received: [HTTPRequest] {
+        lock.withLock { requests }
+    }
+
     var paths: [String] {
         lock.withLock { requests }.map(\.url.path)
     }
