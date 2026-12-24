@@ -167,6 +167,9 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
   first preview, a slow answer to the prompt could let the assistant leave the call before the
   person joined, and it then answered without the business's hours and services. A preview closed
   while it is still starting now stays closed (district-ios#205).
+- Working hours: when the hours cannot be read, the editor says so and offers Try again. It used
+  to show every day as not bookable with Save enabled, so a save could add hours the scheduler
+  already had. The same holds when a save partly lands and the read after it fails (#216).
 
 From [#129](https://github.com/distronode-corporation/district-macos/issues/129):
 
