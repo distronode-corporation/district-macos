@@ -54,35 +54,58 @@ final class MacMarketplaceTests: XCTestCase {
 
     /// Issue #129: the release warning read "Released, but The number was released ...", the
     /// eyebrow and the service's sentences run together on one line.
-    func test_MAC_NUMBERS_4_aReleaseWithWarningsPutsEachOnItsOwnLine() async throws {
+    func test_MAC_NUMBERS_4_aReleaseWithWarningsPutsEachOnItsOwnLine() async {
         let warning = "The number was released, but its monthly charge could not be ended."
         let transport = RecordingTransport(status: 200, body: #"{"success":true,"warnings":["\#(warning)"]}"#)
-        let container = try AppContainer(
-            baseURL: XCTUnwrap(URL(string: "https://api.invalid")),
-            microphone: FakeMicrophoneAccess(status: .denied),
-            transport: transport,
-            tokenStore: InMemoryTokenStore()
-        )
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        await container.coordinator.adopt(
-            NativeTokens(
-                accessToken: "access",
-                accessTokenExpiresAt: now + 3_600_000,
-                refreshToken: "refresh",
-                refreshTokenExpiresAt: now + 86_400_000
-            ),
-            deviceId: container.deviceId
-        )
+        let container = await Self.container(transport)
         let model = NumberProvisioningModel(container: container, workspaceId: "ws_1", role: .agency)
         await model.release(phoneNumber: "+14165550100")
-        guard case let .done(notice) = model.numberWrite else {
-            return XCTFail("the release did not finish: \(model.numberWrite)")
+        guard case let .done(notice) = model.numberWrite(for: "+14165550100") else {
+            return XCTFail("the release did not finish: \(model.numberWrites)")
         }
         XCTAssertEqual(notice, "Released, but\n\(warning)")
     }
 
+    /// Issue #217: every number shared one write state, so a release whose answer was lost took
+    /// the controls away from all of them.
+    func test_MAC_NUMBERS_5_aLostReleaseDisarmsOnlyItsOwnNumber() async {
+        let transport = RecordingTransport(status: 500, body: #"{"error":"down"}"#)
+        let container = await Self.container(transport)
+        let model = NumberProvisioningModel(container: container, workspaceId: "ws_1", role: .agency)
+        await model.release(phoneNumber: "+14165550100")
+        XCTAssertTrue(model.numberWrite(for: "+14165550100").refusedRepeat)
+        model.requestConfirmation(.release(phoneNumber: "+14165550100"))
+        XCTAssertNil(model.confirmation)
+        guard case .idle = model.numberWrite(for: "+14165550199") else {
+            return XCTFail("another number shows this failure: \(model.numberWrites)")
+        }
+        XCTAssertTrue(model.isArmed(phoneNumber: "+14165550199"))
+        model.requestConfirmation(.release(phoneNumber: "+14165550199"))
+        XCTAssertEqual(model.confirmation, .release(phoneNumber: "+14165550199"))
+        XCTAssertEqual(model.releasedNumbers, [], "nothing proved the release")
+    }
+
+    /// Issue #217: a released number kept an enabled Release button while the list still held it.
+    func test_MAC_NUMBERS_6_aReleasedNumberTakesNoMoreWrites() async {
+        let transport = RecordingTransport(status: 200, body: #"{"success":true}"#)
+        let container = await Self.container(transport)
+        let model = NumberProvisioningModel(container: container, workspaceId: "ws_1", role: .agency)
+        await model.release(phoneNumber: "+14165550100")
+        XCTAssertEqual(model.releasedNumbers, ["+14165550100"])
+        model.requestConfirmation(.release(phoneNumber: "+14165550100"))
+        XCTAssertNil(model.confirmation)
+        await model.release(phoneNumber: "+14165550100")
+        await model.configure(phoneNumber: "+14165550100")
+        XCTAssertEqual(transport.requests.count, 1, "one release, and nothing after it")
+        XCTAssertTrue(model.isArmed(phoneNumber: "+14165550199"))
+    }
+
     private static func container() async -> (AppContainer, FailingTransport) {
         let transport = FailingTransport()
+        return await (container(transport), transport)
+    }
+
+    private static func container(_ transport: any HTTPTransport) async -> AppContainer {
         let container = AppContainer(
             baseURL: URL(string: "https://api.invalid")!,
             microphone: FakeMicrophoneAccess(status: .denied),
@@ -99,7 +122,7 @@ final class MacMarketplaceTests: XCTestCase {
             ),
             deviceId: container.deviceId
         )
-        return (container, transport)
+        return container
     }
 }
 
