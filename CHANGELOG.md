@@ -155,6 +155,11 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
 
 ### Fixed
 
+- Persona preview: the microphone permission is asked for before the preview call is set up. On a
+  first preview, a slow answer to the prompt could let the assistant leave the call before the
+  person joined, and it then answered without the business's hours and services. A preview closed
+  while it is still starting now stays closed (district-ios#205).
+
 From [#129](https://github.com/distronode-corporation/district-macos/issues/129):
 
 - Phone numbers: a release's warnings each sit on their own line under the eyebrow (#143).
