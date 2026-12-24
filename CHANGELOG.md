@@ -170,6 +170,9 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
 - Working hours: when the hours cannot be read, the editor says so and offers Try again. It used
   to show every day as not bookable with Save enabled, so a save could add hours the scheduler
   already had. The same holds when a save partly lands and the read after it fails (#216).
+- Phone numbers: each number's actions report only their own result. A release whose answer was
+  lost used to disable Release and Reapply on every number and show its error under all of them.
+  A released number now leaves the list, and cannot be released a second time (#217).
 
 From [#129](https://github.com/distronode-corporation/district-macos/issues/129):
 
