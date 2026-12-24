@@ -48,7 +48,7 @@ struct NumberActionsSheet: View {
                     Text(NumberWireText.meta(number))
                         .font(DistrictType.bodySmall)
                         .foregroundStyle(colors.mutedForeground)
-                    NumberWriteNotice(state: model.numberWrite)
+                    NumberWriteNotice(state: model.numberWrite(for: number.phoneNumber))
                     details
                 }
                 .padding(DistrictSpacing.gutter)
@@ -106,7 +106,7 @@ struct NumberActionsSheet: View {
         Button(MarketplaceCopy.configureAction) {
             Task { await model.configure(phoneNumber: number.phoneNumber) }
         }
-        .disabled(!model.numberWrite.isArmed)
+        .disabled(!model.isArmed(phoneNumber: number.phoneNumber))
     }
 
     /// ⛔ THROUGH A CONFIRMATION, ALWAYS, AND THE CONFIRMATION NAMES THE CONSEQUENCE RATHER THAN
@@ -119,7 +119,7 @@ struct NumberActionsSheet: View {
         // ⚠️ THE DESTRUCTIVE INK, WHICH A MAC BUTTON'S ROLE DOES NOT DRAW ON ITS OWN: under
         // the app's accent tint it read as a peer of Reapply.
         .tint(colors.destructive)
-        .disabled(!model.numberWrite.isArmed)
+        .disabled(!model.isArmed(phoneNumber: number.phoneNumber))
         // ⛔ IDENTIFIED SO A TEST CAN ASSERT IT EXISTS AND NEVER PRESS IT. It is in
         // `UITestApp.forbiddenSurfaces` and the tap helper refuses it outright:
         // releasing a number is irreversible, billed, and against the live workspace.

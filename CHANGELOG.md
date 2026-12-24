@@ -155,6 +155,10 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
 
 ### Fixed
 
+- Phone numbers: each number's actions report only their own result. A release whose answer was
+  lost used to disable Release and Reapply on every number and show its error under all of them.
+  A released number now leaves the list, and cannot be released a second time (#217).
+
 From [#129](https://github.com/distronode-corporation/district-macos/issues/129):
 
 - Phone numbers: a release's warnings each sit on their own line under the eyebrow (#143).
