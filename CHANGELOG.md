@@ -155,6 +155,10 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
 
 ### Fixed
 
+- Working hours: when the hours cannot be read, the editor says so and offers Try again. It used
+  to show every day as not bookable with Save enabled, so a save could add hours the scheduler
+  already had. The same holds when a save partly lands and the read after it fails (#216).
+
 From [#129](https://github.com/distronode-corporation/district-macos/issues/129):
 
 - Phone numbers: a release's warnings each sit on their own line under the eyebrow (#143).
