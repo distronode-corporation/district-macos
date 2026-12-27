@@ -95,6 +95,9 @@ final class AppContainer {
 
     let inbox: InboxRepository
 
+    /// The keys of Inbox sends whose answer never came. ⛔ ONE PER PROCESS; see the type.
+    let inboxSendKeys = InboxSendKeys()
+
     /// This workspace's own support requests WITH DISTRONODE (`district/support/*`): the
     /// Support section, and reporting a message or a call (`ReportContentModel`).
     /// ⛔ NOT ``desk``: the two share every noun and differ by one path segment, and the
@@ -227,7 +230,7 @@ final class AppContainer {
         // waiting behind the coordinator's single-flight refresh.
         api = ApiClient(
             baseURL: baseURL,
-            transport: transport,
+            transport: SendKeyTransport(base: transport),
             accessToken: bearer,
             rejectedToken: Self.rejected(coordinator)
         )

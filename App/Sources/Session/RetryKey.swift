@@ -1,13 +1,13 @@
 import Foundation
 
-/// The idempotency keys of Desk writes that have not succeeded yet.
+/// The idempotency keys of writes that have not succeeded yet: a Desk ticket or reply, an Inbox send.
 ///
 /// ⛔ ONE KEY PER CONTENT, HOWEVER MANY ATTEMPTS. When a write reaches the service and its
 /// answer is lost, only the same key lets the service see the next attempt as the same write.
 /// Every failed content keeps its own key, so going back to an earlier text is still a retry.
 /// ⛔ CHANGED CONTENT GETS A NEW KEY, and so does the next write after a success: a key kept
-/// for them would make the service drop a different reply or ticket as a repeat.
-struct DeskRetryKey<Content: Hashable> {
+/// for them would make the service drop a different write as a repeat.
+struct RetryKey<Content: Hashable> {
     private var pending: [Content: String] = [:]
 
     /// The key to send `content` with: the one its earlier attempts used, or a new one.
@@ -30,9 +30,9 @@ struct DeskRetryKey<Content: Hashable> {
         pending[content] = nil
     }
 
-    /// The form was closed, so whatever is written next is new, except for `content`: a
-    /// write still on its way, whose answer can yet be lost.
-    mutating func formClosed(sending content: Content?) {
+    /// The draft is over (its form was closed, its box emptied), so whatever is written next is
+    /// new, except for `content`: a write still on its way, whose answer can yet be lost.
+    mutating func draftEnded(sending content: Content?) {
         pending = pending.filter { $0.key == content }
     }
 }

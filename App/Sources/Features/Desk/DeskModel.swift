@@ -101,7 +101,7 @@ final class DeskModel {
     /// ⚠️ SHORTER THAN ``creating``, which also covers the queue's reload after the answer.
     private(set) var sending: [String]?
 
-    @ObservationIgnored private var createKey = DeskRetryKey<[String]>()
+    @ObservationIgnored private var createKey = RetryKey<[String]>()
 
     /// Why the last submit from the new-ticket form did not go through, or nil.
     ///
@@ -214,7 +214,7 @@ final class DeskModel {
     /// ⛔ A TICKET STILL ON ITS WAY KEEPS ITS KEY. If its answer is lost, the same words sent
     /// from the next form are its retry. Every other key goes, a failed draft's included.
     func ticketFormClosed() {
-        createKey.formClosed(sending: sending)
+        createKey.draftEnded(sending: sending)
     }
 
     func select(_ status: DeskTicketStatus?) {
@@ -264,7 +264,7 @@ final class DeskModel {
     ///
     /// ⛔ THE SAME DRAFT SENT AGAIN AFTER A FAILURE KEEPS ITS IDEMPOTENCY KEY, so a create whose
     /// answer was lost does not open a second ticket. A changed draft, and any draft after a
-    /// success or in a reopened form, gets a new key. See ``DeskRetryKey``.
+    /// success or in a reopened form, gets a new key. See ``RetryKey``.
     ///
     /// ⛔ NOTHING RETRIES THIS BY ITSELF. The service's check on the key is fail-open, so a
     /// resend during an outage can put a second ticket in a human's queue.

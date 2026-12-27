@@ -117,6 +117,7 @@ final class ThreadModel {
     /// struct, so the only thing a write can move is which target is selected, the
     /// thread cannot be re-pointed at another conversation by mistake.
     let inbox: InboxRepository
+    let sendKeys: InboxSendKeys
     var target: ThreadTarget
 
     /// The pending debounced save. Cancelled and replaced on every edit.
@@ -174,7 +175,8 @@ final class ThreadModel {
             workspaceId: workspaceId,
             role: role,
             threadKey: threadKey,
-            replyTargets: replyTargets
+            replyTargets: replyTargets,
+            sendKeys: container.inboxSendKeys
         )
     }
 
@@ -184,9 +186,11 @@ final class ThreadModel {
         workspaceId: String,
         role: WorkspaceRole?,
         threadKey: String,
-        replyTargets: [ReplyTarget]
+        replyTargets: [ReplyTarget],
+        sendKeys: InboxSendKeys = InboxSendKeys()
     ) {
         self.inbox = inbox
+        self.sendKeys = sendKeys
         target = ThreadTarget(
             workspaceId: workspaceId,
             threadKey: threadKey,
@@ -268,6 +272,7 @@ final class ThreadModel {
     /// shared with ``subjectChanged(_:)``.
     func composerTextChanged(_ text: String) {
         composerText = text
+        endSendIfBlank(text)
         armAutosave(text)
     }
 
@@ -389,13 +394,6 @@ final class ThreadModel {
             latest.sendFailure = FailureText.from(error)
             setContent(latest)
         }
-    }
-
-    /// Dismiss a send, attach or generation failure without disturbing the thread.
-    func dismissFailure() {
-        guard var content = current else { return }
-        content.sendFailure = nil
-        setContent(content)
     }
 
     // MARK: - Internals

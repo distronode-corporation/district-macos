@@ -238,6 +238,13 @@ extension ThreadModel {
         adoptSubject(derived)
     }
 
+    /// Dismiss a send, attach or generation failure without disturbing the thread.
+    func dismissFailure() {
+        guard var content = current else { return }
+        content.sendFailure = nil
+        setContent(content)
+    }
+
     // MARK: - The autosave timer
 
     /// (Re)arm the debounced draft write.
