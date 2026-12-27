@@ -97,7 +97,6 @@ extension ThreadModel {
     func restoreDraft() async {
         guard !draftRestored else { return }
         draftRestored = true
-        let (inbox, target) = (inbox, target)
         let outcome = await sends.keys.saved.inOrder(sends.conversation) {
             await inbox.draft(workspaceId: target.workspaceId, threadKey: target.threadKey)
         }

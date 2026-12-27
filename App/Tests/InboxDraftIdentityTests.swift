@@ -245,6 +245,28 @@ final class InboxDraftIdentityTests: XCTestCase {
         XCTAssertNil(service.savedBody, "its own saved draft goes with it")
     }
 
+    /// ⛔ THE AUTOSAVE IS ON ITS WAY WHEN THE REPLY GOES OUT. The delete waits for it; ahead of it,
+    /// the save would bring back what was just sent.
+    func testAReplySentWhileItsDraftIsSavedLeavesNoDraft() async {
+        let service = FakeInboxService()
+        let model = await Self.thread(service.container())
+        model.composerTextChanged("On my way.")
+        let gate = service.hold(.put, "/messages/drafts")
+        model.autosaveTask?.cancel()
+        let saving = Task { await model.persistDraft("On my way.") }
+        model.autosaveTask = saving
+        await waitUntil { service.count(.put, "/messages/drafts") == 1 }
+
+        let sending = Task { await model.send() }
+        await waitUntil { model.composerText.isEmpty }
+        gate.open()
+        await sending.value
+        await saving.value
+
+        XCTAssertEqual(service.delivered, ["On my way."])
+        XCTAssertNil(service.savedBody)
+    }
+
     /// A save that landed although its answer was lost is still this composer's: it goes with the
     /// reply, and would otherwise come back to be sent a second time.
     func testASaveWhoseAnswerWasLostGoesWithTheReply() async {

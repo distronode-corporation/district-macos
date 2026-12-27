@@ -9,7 +9,8 @@ import Foundation
 @MainActor
 final class SavedReplies {
     private var drafts: [String: [DraftMark: UUID]] = [:]
-    private var lastStep: [String: Task<Void, Never>] = [:]
+    /// The conversations with a step running, and the steps waiting for it.
+    private var waiting: [String: [CheckedContinuation<Void, Never>]] = [:]
 
     /// ⚠️ A KNOWN REVISION SETTLES EVERY SAVE THAT WENT UNANSWERED: this row is what they became.
     func note(_ draft: UUID, savedAs mark: DraftMark, in conversation: String) {
@@ -46,18 +47,20 @@ final class SavedReplies {
     /// Run `step` after every earlier one on this conversation's saved reply.
     ///
     /// ⚠️ A WINDOW THAT CLOSES IS STILL SAVING while the next one restores, which must find what
-    /// that save became. A cancelled autosave whose request is on its way is waited for too.
-    func inOrder<Value: Sendable>(
-        _ conversation: String,
-        _ step: @escaping @MainActor () async -> Value
-    ) async -> Value {
-        let before = lastStep[conversation]
-        let task = Task {
-            await before?.value
-            return await step()
+    /// that save became. With nothing to wait for, it runs at once.
+    func inOrder<Value>(_ conversation: String, _ step: () async -> Value) async -> Value {
+        if waiting[conversation] == nil {
+            waiting[conversation] = []
+        } else {
+            await withCheckedContinuation { waiting[conversation]?.append($0) }
         }
-        lastStep[conversation] = Task { _ = await task.value }
-        return await task.value
+        let value = await step()
+        if waiting[conversation]?.isEmpty == false {
+            waiting[conversation]?.removeFirst().resume()
+        } else {
+            waiting[conversation] = nil
+        }
+        return value
     }
 
     func forget() {
