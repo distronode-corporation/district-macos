@@ -1,6 +1,8 @@
 import Foundation
 
-/// The idempotency keys of writes that have not succeeded yet: a Desk ticket or reply, an Inbox send.
+/// The idempotency keys of writes that have not succeeded yet: a Desk ticket or reply.
+///
+/// ⚠️ An Inbox send has its own, ``InboxSendKeys``: its text outlives its screen.
 ///
 /// ⛔ ONE KEY PER CONTENT, HOWEVER MANY ATTEMPTS. When a write reaches the service and its
 /// answer is lost, only the same key lets the service see the next attempt as the same write.

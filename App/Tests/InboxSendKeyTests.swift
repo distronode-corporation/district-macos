@@ -96,42 +96,190 @@ final class InboxSendKeyTests: XCTestCase {
         XCTAssertEqual(Set(keys).count, 1)
     }
 
-    /// The service cannot tell whether the message went out and asks the writer to look. A send
-    /// after that is a decision, so it is a new message; where the screen could not say it, the
-    /// key stays and nothing goes out twice.
-    func testAnUnconfirmedSendEndsTheKeyOnlyWhenTheScreenSaysSo() async throws {
-        let unconfirmed = #"""
-        {"success":false,"code":"message_send_unconfirmed",
-         "error":"This message may already have been sent. Check the conversation before you send it again."}
-        """#
+    /// ⛔ TWO WINDOWS ON ONE CONVERSATION. The reply that went out ends its own key and leaves the
+    /// other window's, whose answer was lost.
+    func testASuccessInOneWindowKeepsTheKeyOfTheOther() async throws {
+        let transport = Self.transport([(200, ParityFixtures.sent), (500, "{}"), (500, "{}")])
+        let container = await ParityFixtures.container(transport)
+        let first = await Self.thread(container)
+        let second = await Self.thread(container)
+        let gate = transport.hold(.post, Self.send)
+
+        first.composerTextChanged("On my way.")
+        let sending = Task { await first.send() }
+        await waitUntil { transport.requests(to: Self.send).count == 1 }
+        second.composerTextChanged("We close at five.")
+        await second.send()
+        gate.open()
+        await sending.value
+        XCTAssertEqual(first.composerText, "")
+        await second.send()
+
+        let keys = try Self.keys(transport)
+        XCTAssertEqual(keys.count, 3)
+        XCTAssertNotEqual(keys[0], keys[1])
+        XCTAssertEqual(keys[1], keys[2])
+    }
+
+    // MARK: - The session
+
+    /// ⛔ THE NEXT PERSON ON THIS MAC STARTS WITH NO KEYS: the service would answer their reply
+    /// with the last person's message, and theirs would never go out.
+    func testASignOutEndsTheKeys() async throws {
+        let transport = Self.transport([(500, "{}"), (500, "{}")])
+        let container = await ParityFixtures.container(transport)
+        let before = await Self.thread(container)
+        before.composerTextChanged("On my way.")
+        await before.send()
+
+        await Self.session(container).signOut()
+        await ParityFixtures.signIn(container)
+        let after = await Self.thread(container)
+        after.composerTextChanged("On my way.")
+        await after.send()
+
+        let keys = try Self.keys(transport)
+        XCTAssertEqual(keys.count, 2)
+        XCTAssertEqual(Set(keys).count, 2)
+    }
+
+    /// ⛔ AN ANSWER THAT COMES AFTER THE SIGN-OUT CHANGES NOTHING. A success would delete the
+    /// conversation's saved draft with the next person's session.
+    func testAnAnswerAfterASignOutIsIgnored() async {
+        let transport = Self.transport([(200, ParityFixtures.sent)])
+        let container = await ParityFixtures.container(transport)
+        let model = await Self.thread(container)
+        let gate = transport.hold(.post, Self.send)
+        model.composerTextChanged("On my way.")
+        let sending = Task { await model.send() }
+        await waitUntil { transport.requests(to: Self.send).count == 1 }
+
+        await Self.session(container).signOut()
+        await ParityFixtures.signIn(container)
+        gate.open()
+        await sending.value
+
+        XCTAssertEqual(model.composerText, "On my way.")
+        XCTAssertFalse(transport.requests.contains { $0.method == .delete && $0.path.contains("drafts") })
+    }
+
+    // MARK: - A message that may have gone out
+
+    private static let unconfirmed = #"""
+    {"success":false,"code":"message_send_unconfirmed",
+     "error":"This message may already have been sent. Check the conversation before you send it again."}
+    """#
+
+    /// ⛔ SENT ANYWAY ONLY WHEN A PERSON SAYS SO. The first answer asks them to look; Send pressed
+    /// again asks the service once more with the same key; only then comes the question, and only
+    /// its Send gets a new key. In both languages.
+    func testAnUnconfirmedReplyIsSentAnewOnlyAfterTheQuestion() async throws {
         defer { L10nRuntime.locale = .en }
-        for (locale, expected) in [(L10nLocale.en, 2), (.frCA, 1)] {
-            let transport = Self.transport([(409, unconfirmed), (500, "{}")])
+        let sentences: [(L10nLocale, String)] = [
+            (.en, "This message may already have been sent. Check the conversation before you send it again."),
+            (.frCA, "Ce message a peut-être déjà été envoyé. Vérifiez la conversation avant de l'envoyer de nouveau."),
+        ]
+        for (locale, sentence) in sentences {
+            let transport = Self.transport([
+                (409, Self.unconfirmed),
+                (409, Self.unconfirmed),
+                (409, Self.unconfirmed),
+                (200, ParityFixtures.sent),
+            ])
             let model = await Self.thread(ParityFixtures.container(transport))
             L10nRuntime.locale = locale
             model.composerTextChanged("On my way.")
+
             await model.send()
+            XCTAssertEqual(model.current?.sendFailure?.message, sentence)
+            XCTAssertNil(model.sends.replyQuestion, "the first answer asks to look")
+            XCTAssertEqual(transport.requests(to: "/timeline").count, 2, "the conversation is read again")
+
             await model.send()
+            XCTAssertNotNil(model.sends.replyQuestion)
+            model.sends.replyQuestion = nil
+            await model.send()
+            let question = try XCTUnwrap(model.sends.replyQuestion, "Cancel keeps the key, so it asks again")
+            await model.sendAnyway(question)
+
+            XCTAssertNil(model.sends.replyQuestion)
+            XCTAssertEqual(model.composerText, "")
             let keys = try Self.keys(transport)
-            XCTAssertEqual(keys.count, 2)
-            XCTAssertEqual(Set(keys).count, expected, "\(locale)")
+            XCTAssertEqual(keys.count, 4)
+            XCTAssertEqual(Set(keys.prefix(3)).count, 1)
+            XCTAssertNotEqual(keys[2], keys[3])
         }
+    }
+
+    /// A first try that is still being sent keeps its key and says so in both languages.
+    func testAReplyStillBeingSentKeepsItsKey() async throws {
+        defer { L10nRuntime.locale = .en }
+        let sentences: [(L10nLocale, String)] = [
+            (.en, "This message is still being sent. Check the conversation in a moment."),
+            (.frCA, "Ce message est toujours en cours d'envoi. Vérifiez la conversation dans un instant."),
+        ]
+        for (locale, sentence) in sentences {
+            let transport = Self.transport([(409, #"{"success":false,"code":"message_send_in_progress"}"#)])
+            let model = await Self.thread(ParityFixtures.container(transport))
+            L10nRuntime.locale = locale
+            model.composerTextChanged("On my way.")
+            for _ in 1 ... 3 {
+                await model.send()
+            }
+            XCTAssertEqual(model.current?.sendFailure?.message, sentence)
+            XCTAssertNil(model.sends.replyQuestion)
+            XCTAssertEqual(try Set(Self.keys(transport)).count, 1)
+        }
+    }
+
+    func testAnUnconfirmedNewMessageIsSentAnewOnlyAfterTheQuestion() async throws {
+        let transport = Self.transport([(409, Self.unconfirmed)])
+        transport.on(.get, "/contacts", 200, #"{"success":true,"contacts":[],"total":0,"limit":50,"offset":0}"#)
+        let model = await ComposeModel(
+            container: ParityFixtures.container(transport),
+            workspaceId: "ws_1",
+            role: .client
+        )
+        await model.prepare()
+        model.query = "+14165550177"
+        model.useTypedAddress()
+
+        _ = await model.send(body: "Hello", subject: "")
+        XCTAssertNil(model.resendQuestion)
+        _ = await model.send(body: "Hello", subject: "")
+        let question = try XCTUnwrap(model.resendQuestion)
+        model.dismissResendQuestion()
+        XCTAssertNil(model.resendQuestion)
+        _ = await model.sendAnyway(question, body: "Hello", subject: "")
+
+        let keys = try Self.keys(transport)
+        XCTAssertEqual(keys.count, 3)
+        XCTAssertEqual(keys[0], keys[1])
+        XCTAssertNotEqual(keys[1], keys[2])
+        XCTAssertNil(model.resendQuestion, "the new send was asked about once")
+    }
+
+    func testAnUnconfirmedTemplateIsSentAnewOnlyAfterTheQuestion() async throws {
+        let transport = Self.transport([(409, Self.unconfirmed)])
+        let (model, reminder) = try await Self.templates(transport)
+
+        _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"])
+        XCTAssertNil(model.sends.templateQuestion)
+        _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"])
+        let question = try XCTUnwrap(model.sends.templateQuestion)
+        _ = await model.sendWhatsAppTemplateAnyway(question, reminder, variables: ["Ada", "Friday"])
+
+        let keys = try Self.keys(transport)
+        XCTAssertEqual(keys.count, 3)
+        XCTAssertEqual(keys[0], keys[1])
+        XCTAssertNotEqual(keys[1], keys[2])
     }
 
     // MARK: - A WhatsApp template
 
     func testATemplateSentAgainAfterALostAnswerKeepsItsKey() async throws {
         let transport = Self.transport([(500, "{}"), (500, "{}"), (500, "{}")])
-        transport.on(.get, "/whatsapp/window", 200, ParityFixtures.windowClosed)
-        transport.on(.get, "/whatsapp/templates", 200, ParityFixtures.templates)
-        let model = await Self.thread(ParityFixtures.container(transport), targets: [
-            ReplyTarget(to: "+14165550177", channel: MessageChannel.whatsapp),
-        ])
-        await model.refreshWhatsAppWindow()
-        await model.loadWhatsAppTemplates()
-        guard case let .ready(templates) = model.whatsApp.templates, let reminder = templates.first else {
-            return XCTFail("no template")
-        }
+        let (model, reminder) = try await Self.templates(transport)
 
         for day in ["Friday", "Friday", "Monday"] {
             _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", day])
@@ -209,6 +357,29 @@ final class InboxSendKeyTests: XCTestCase {
         )
         await model.load()
         return model
+    }
+
+    /// A WhatsApp conversation whose window is closed, and its one approved template.
+    private static func templates(_ transport: ParityTransport) async throws -> (ThreadModel, WhatsAppTemplate) {
+        transport.on(.get, "/whatsapp/window", 200, ParityFixtures.windowClosed)
+        transport.on(.get, "/whatsapp/templates", 200, ParityFixtures.templates)
+        let model = await thread(ParityFixtures.container(transport), targets: [
+            ReplyTarget(to: "+14165550177", channel: MessageChannel.whatsapp),
+        ])
+        await model.refreshWhatsAppWindow()
+        await model.loadWhatsAppTemplates()
+        guard case let .ready(templates) = model.whatsApp.templates else {
+            throw RecordingTransport.Failure.unexpectedRequest
+        }
+        return try (model, XCTUnwrap(templates.first))
+    }
+
+    private static func session(_ container: AppContainer) -> SessionModel {
+        SessionModel(
+            container: container,
+            push: PushRegistrar(container: container, system: .silent),
+            selection: WorkspaceSelectionStore(defaults: ScreenSnapshotCase.scratchDefaults())
+        )
     }
 
     private static func keys(_ transport: ParityTransport) throws -> [String] {

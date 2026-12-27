@@ -149,6 +149,13 @@ enum ParityFixtures {
             transport: transport,
             tokenStore: InMemoryTokenStore()
         )
+        await signIn(container)
+        return container
+    }
+
+    /// Adopt a fresh session, as a completed sign-in does.
+    @MainActor
+    static func signIn(_ container: AppContainer) async {
         let hour: Int64 = 3_600_000
         let now = Int64(Date().timeIntervalSince1970 * 1000)
         await container.coordinator.adopt(
@@ -160,7 +167,6 @@ enum ParityFixtures {
             ),
             deviceId: container.deviceId
         )
-        return container
     }
 
     static func inbox(_ transport: ParityTransport) -> InboxRepository {

@@ -85,6 +85,17 @@ struct WhatsAppTemplateSheet: View {
             .keyboardShortcut(.districtSubmit)
             .macSheetDefaultButton()
             .accessibilityIdentifier(A11yID.Inbox.whatsAppTemplateSend)
+            .resendQuestion(
+                model.sends.templateQuestion,
+                onDismiss: { model.sends.templateQuestion = nil },
+                send: { message in
+                    Task {
+                        if await model.sendWhatsAppTemplateAnyway(message, template, variables: values) {
+                            dismiss()
+                        }
+                    }
+                }
+            )
         } else {
             Button(InboxCopy.cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
