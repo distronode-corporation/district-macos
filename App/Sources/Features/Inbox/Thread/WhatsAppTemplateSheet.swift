@@ -88,9 +88,9 @@ struct WhatsAppTemplateSheet: View {
             .resendQuestion(
                 model.sends.templateQuestion,
                 onDismiss: { model.sends.templateQuestion = nil },
-                send: { message in
+                send: { asked in
                     Task {
-                        if await model.sendWhatsAppTemplateAnyway(message, template, variables: values) {
+                        if await model.sendWhatsAppTemplate(template, variables: values, again: asked) {
                             dismiss()
                         }
                     }

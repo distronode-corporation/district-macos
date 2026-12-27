@@ -131,63 +131,63 @@ extension ThreadModel {
     /// The send route's code for free text refused by a closed window.
     static let windowClosedCode = "whatsapp_window_closed"
 
-    /// Send the composer's text on the selected channel.
+    /// What Send would send now, or nil with nobody to send it to.
     ///
     /// ⚠️ A WHATSAPP REPLY NAMES ITS SENDER when the window read gave one: the number the
     /// customer wrote to, which the web's composer sends on too. Without one the plain
     /// send lets the server choose, as before 8.2.0.
-    ///
-    /// ⛔ WITH THIS MESSAGE'S KEY, so Send pressed again after a lost answer is the same message.
-    /// See ``InboxSendKeys``.
-    func sendReply(to recipient: ReplyTarget, body: String, media: [String]) async -> Result<SentMessage, ApiError> {
-        let workspaceId = target.workspaceId
-        if let senderId = openWindowSender(for: recipient) {
-            let message = OutgoingMessage(channel: recipient.channel, to: recipient.to, body: body, senderId: senderId)
-            return await send(message) {
-                await inbox.sendWhatsApp(workspaceId: workspaceId, to: recipient.to, body: body, senderId: senderId)
-            }
-        }
-        let subject = outgoingSubject
-        let message = OutgoingMessage(
+    var outgoingMessage: OutgoingMessage? {
+        guard let recipient = target.replyTarget else { return nil }
+        return OutgoingMessage(
             channel: recipient.channel,
             to: recipient.to,
-            body: body,
-            subject: subject,
-            mediaUrls: media
+            body: composerText,
+            subject: outgoingSubject,
+            // ⛔ ONLY A CHANNEL THAT CARRIES IMAGES SENDS THEM (max review), behind the hold.
+            mediaUrls: canAttach ? current?.attachments ?? [] : [],
+            senderId: openWindowSender(for: recipient)
         )
-        return await send(message) {
-            await inbox.send(
+    }
+
+    /// Send exactly what `attempt` holds, with its key. See ``InboxSendKeys``.
+    func deliver(_ attempt: SendAttempt) async -> Result<SentMessage, ApiError> {
+        let workspaceId = target.workspaceId
+        let message = attempt.message
+        return await sends.keys.send(attempt) {
+            if let senderId = message.senderId {
+                return await inbox.sendWhatsApp(
+                    workspaceId: workspaceId,
+                    to: message.to,
+                    body: message.body,
+                    senderId: senderId
+                )
+            }
+            return await inbox.send(
                 workspaceId: workspaceId,
-                target: recipient,
-                body: body,
-                subject: subject,
-                mediaUrls: media
+                target: ReplyTarget(to: message.to, channel: message.channel),
+                body: message.body,
+                subject: message.subject,
+                mediaUrls: message.mediaUrls
             )
         }
     }
 
-    private func send(
-        _ message: OutgoingMessage,
-        _ request: () async -> Result<SentMessage, ApiError>
-    ) async -> Result<SentMessage, ApiError> {
-        let outcome = await sends.keys.send(message, from: sends.reply, request)
-        if sends.keys.asksBeforeSending(message, from: sends.reply, after: outcome) {
-            sends.replyQuestion = message
+    /// Ask, when the service cannot tell a second time, and only about what the box still says.
+    func askBeforeSendingAgain(_ attempt: SendAttempt, after error: ApiError) {
+        guard sends.keys.asksBeforeSending(attempt, after: error),
+              attempt.holds(outgoingMessage, in: sends.reply) else { return }
+        sends.replyQuestion = attempt
+    }
+
+    /// The words in the box changed. An emptied box starts a new message, and a question about
+    /// other words closes.
+    func noteBoxChange() {
+        if Self.isBlank(composerText) {
+            sends.reply = UUID()
         }
-        return outcome
-    }
-
-    /// The operator looked and wants `message` sent although it may have gone out: a new send.
-    func sendAnyway(_ message: OutgoingMessage) async {
-        sends.replyQuestion = nil
-        sends.keys.startOver(message, from: sends.reply)
-        await send()
-    }
-
-    /// The composer was emptied, so the next words in it are a new message.
-    func endSendIfBlank(_ text: String) {
-        guard Self.isBlank(text) else { return }
-        sends.keys.draftEnded(sends.reply)
+        if let asked = sends.replyQuestion, !asked.holds(outgoingMessage, in: sends.reply) {
+            sends.replyQuestion = nil
+        }
     }
 
     /// Bring the conversation up to date after an answer that asks the operator to look at it.
@@ -217,7 +217,6 @@ extension ThreadModel {
     func loadWhatsAppTemplates() async {
         guard case let .closed(_, senderId) = whatsApp.window else { return }
         whatsApp.templateFailure = nil
-        sends.keys.draftEnded(sends.template)
         whatsApp.templates = .loading
         switch await inbox.whatsAppTemplates(workspaceId: target.workspaceId, senderId: senderId) {
         case let .success(templates):
@@ -237,7 +236,14 @@ extension ThreadModel {
     /// ⛔ REFUSED HERE WITH A VARIABLE MISSING OR BLANK: the route checks them against the
     /// template's placeholders and answers 400, and the sheet keeps Send disabled until
     /// every one is filled. The values go out trimmed, as the web's do.
-    func sendWhatsAppTemplate(_ template: WhatsAppTemplate, variables: [String]) async -> Bool {
+    ///
+    /// ⛔ `asked` AS IN ``send(again:)``. The form's draft lasts until it was sent, so closing the
+    /// sheet to look at the conversation keeps the key.
+    func sendWhatsAppTemplate(
+        _ template: WhatsAppTemplate,
+        variables: [String],
+        again asked: SendAttempt? = nil
+    ) async -> Bool {
         guard canMutate, !whatsApp.sendingTemplate else { return false }
         guard case let .closed(to, senderId) = whatsApp.window, target.replyTarget?.to == to else { return false }
         guard Self.offerable(template, senderId: senderId) else { return false }
@@ -245,12 +251,6 @@ extension ThreadModel {
         let values = variables.prefix(count).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         guard Self.templateComplete(template, values) else { return false }
 
-        whatsApp.sendingTemplate = true
-        // ⛔ HELD UNTIL THE WHOLE SEND IS DONE, THE RE-READ INCLUDED (Seer, #95): Send must not come
-        // back while the thread is re-read, or a second tap sends a second billed template.
-        defer { whatsApp.sendingTemplate = false }
-        whatsApp.templateFailure = nil
-        let workspaceId = target.workspaceId
         let message = OutgoingMessage(
             channel: MessageChannel.whatsapp,
             to: to,
@@ -259,7 +259,20 @@ extension ThreadModel {
             templateId: template.id,
             variables: values
         )
-        let outcome = await sends.keys.send(message, from: sends.template) {
+        if let asked {
+            sends.templateQuestion = nil
+            guard asked.holds(message, in: sends.template) else { return false }
+            sends.keys.startOver(asked)
+        }
+        let attempt = sends.keys.attempt(message, from: sends.template)
+
+        whatsApp.sendingTemplate = true
+        // ⛔ HELD UNTIL THE WHOLE SEND IS DONE, THE RE-READ INCLUDED (Seer, #95): Send must not come
+        // back while the thread is re-read, or a second tap sends a second billed template.
+        defer { whatsApp.sendingTemplate = false }
+        whatsApp.templateFailure = nil
+        let workspaceId = target.workspaceId
+        let outcome = await sends.keys.send(attempt) {
             await inbox.sendWhatsAppTemplate(
                 workspaceId: workspaceId,
                 to: to,
@@ -270,6 +283,7 @@ extension ThreadModel {
         }
         switch outcome {
         case .success:
+            sends.template = UUID()
             // ⛔ THE TEMPLATE DID NOT GO OUT THROUGH THE COMPOSER, SO THE COMPOSER'S IMAGES STAY
             // (Seer, #99 and #95): the re-read puts them back (``ThreadModel/composerMedia``),
             // and so does a later retry when this re-read fails.
@@ -279,22 +293,11 @@ extension ThreadModel {
         case let .failure(error):
             whatsApp.templateFailure = FailureText.fromSend(error)
             await showWhatMayHaveGoneOut(error)
-            if sends.keys.asksBeforeSending(message, from: sends.template, after: outcome) {
-                sends.templateQuestion = message
+            if sends.keys.asksBeforeSending(attempt, after: error) {
+                sends.templateQuestion = attempt
             }
             return false
         }
-    }
-
-    /// ``sendAnyway(_:)`` for a template.
-    func sendWhatsAppTemplateAnyway(
-        _ message: OutgoingMessage,
-        _ template: WhatsAppTemplate,
-        variables: [String]
-    ) async -> Bool {
-        sends.templateQuestion = nil
-        sends.keys.startOver(message, from: sends.template)
-        return await sendWhatsAppTemplate(template, variables: variables)
     }
 
     /// True when the send route would accept this template from `senderId`.

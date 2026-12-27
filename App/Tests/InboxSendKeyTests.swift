@@ -79,23 +79,6 @@ final class InboxSendKeyTests: XCTestCase {
         XCTAssertEqual(try Set(Self.keys(transport)).count, 2)
     }
 
-    /// ⛔ OPENING ANOTHER CONVERSATION DROPS THE THREAD'S MODEL, and the saved draft brings the
-    /// text back in a new one. It is still the same message.
-    func testTheKeyOutlivesTheScreen() async throws {
-        let transport = Self.transport([(500, "{}"), (500, "{}")])
-        let container = await ParityFixtures.container(transport)
-
-        for _ in 1 ... 2 {
-            let model = await Self.thread(container)
-            model.composerTextChanged("On my way.")
-            await model.send()
-        }
-
-        let keys = try Self.keys(transport)
-        XCTAssertEqual(keys.count, 2)
-        XCTAssertEqual(Set(keys).count, 1)
-    }
-
     /// ⛔ TWO WINDOWS ON ONE CONVERSATION. The reply that went out ends its own key and leaves the
     /// other window's, whose answer was lost.
     func testASuccessInOneWindowKeepsTheKeyOfTheOther() async throws {
@@ -200,7 +183,7 @@ final class InboxSendKeyTests: XCTestCase {
             model.sends.replyQuestion = nil
             await model.send()
             let question = try XCTUnwrap(model.sends.replyQuestion, "Cancel keeps the key, so it asks again")
-            await model.sendAnyway(question)
+            await model.send(again: question)
 
             XCTAssertNil(model.sends.replyQuestion)
             XCTAssertEqual(model.composerText, "")
@@ -244,13 +227,14 @@ final class InboxSendKeyTests: XCTestCase {
         model.query = "+14165550177"
         model.useTypedAddress()
 
-        _ = await model.send(body: "Hello", subject: "")
+        model.messageText = "Hello"
+        _ = await model.send()
         XCTAssertNil(model.resendQuestion)
-        _ = await model.send(body: "Hello", subject: "")
+        _ = await model.send()
         let question = try XCTUnwrap(model.resendQuestion)
         model.dismissResendQuestion()
         XCTAssertNil(model.resendQuestion)
-        _ = await model.sendAnyway(question, body: "Hello", subject: "")
+        _ = await model.send(again: question)
 
         let keys = try Self.keys(transport)
         XCTAssertEqual(keys.count, 3)
@@ -267,7 +251,9 @@ final class InboxSendKeyTests: XCTestCase {
         XCTAssertNil(model.sends.templateQuestion)
         _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"])
         let question = try XCTUnwrap(model.sends.templateQuestion)
-        _ = await model.sendWhatsAppTemplateAnyway(question, reminder, variables: ["Ada", "Friday"])
+        _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Monday"], again: question)
+        XCTAssertEqual(try Self.keys(transport).count, 2, "it asked about another day")
+        _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"], again: question)
 
         let keys = try Self.keys(transport)
         XCTAssertEqual(keys.count, 3)
@@ -283,6 +269,8 @@ final class InboxSendKeyTests: XCTestCase {
 
         for day in ["Friday", "Friday", "Monday"] {
             _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", day])
+            // The sheet closed to look at the conversation, and opened again.
+            await model.loadWhatsAppTemplates()
         }
 
         let keys = try Self.keys(transport)
@@ -293,7 +281,7 @@ final class InboxSendKeyTests: XCTestCase {
 
     // MARK: - A new message
 
-    func testANewMessageKeepsItsKeyUntilTheTextTheRecipientOrTheFormChanges() async throws {
+    func testANewMessageKeepsItsKeyUntilTheTextOrTheRecipientChanges() async throws {
         let transport = Self.transport([(500, "{}")])
         transport.on(.get, "/contacts", 200, #"{"success":true,"contacts":[],"total":0,"limit":50,"offset":0}"#)
         let container = await ParityFixtures.container(transport)
@@ -301,7 +289,8 @@ final class InboxSendKeyTests: XCTestCase {
         func compose(_ body: String, to address: String) async {
             model.query = address
             model.useTypedAddress()
-            let sent = await model.send(body: body, subject: "")
+            model.messageText = body
+            let sent = await model.send()
             XCTAssertFalse(sent)
         }
 
@@ -310,7 +299,7 @@ final class InboxSendKeyTests: XCTestCase {
         await compose("Hello", to: "+14165550177")
         await compose("Hello again", to: "+14165550177")
         await compose("Hello", to: "+14165550188")
-        await model.prepare()
+        model.messageText = ""
         await compose("Hello", to: "+14165550177")
 
         let keys = try Self.keys(transport)

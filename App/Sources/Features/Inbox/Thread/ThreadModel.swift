@@ -136,9 +136,6 @@ final class ThreadModel {
     /// about a draft that exists. See ``restoreDraft()``.
     var draftRestored = false
 
-    /// True once the draft read has ANSWERED, a draft or none (``deleteDraftIfBlank(_:)``).
-    var draftRead = false
-
     /// Set once ``recordRead()`` has fired, so a retry of ``open()`` spends no second write.
     var readRecorded = false
 
@@ -273,7 +270,7 @@ final class ThreadModel {
     /// shared with ``subjectChanged(_:)``.
     func composerTextChanged(_ text: String) {
         composerText = text
-        endSendIfBlank(text)
+        noteBoxChange()
         armAutosave(text)
     }
 
@@ -294,6 +291,7 @@ final class ThreadModel {
     /// keystroke would otherwise never be written.
     func subjectChanged(_ subject: String) {
         composerSubject = subject
+        noteBoxChange()
         armAutosave(composerText)
     }
 
@@ -329,21 +327,27 @@ final class ThreadModel {
     /// half. Sending one is not an error the server reports: it substitutes
     /// "Message from District" and delivers, so the operator learns nothing and the
     /// customer's mail client threads the reply onto the wrong conversation.
-    func send() async {
-        guard canReply, let recipient = target.replyTarget else { return }
+    ///
+    /// ⛔ `asked` IS THE SEND A PERSON CONFIRMED IN THE QUESTION. It goes out anew only while the
+    /// composer still says exactly that; otherwise nothing is sent.
+    func send(again asked: SendAttempt? = nil) async {
+        guard canReply, let recipient = target.replyTarget, let message = outgoingMessage else { return }
         guard var content = current, !content.sending, !content.attaching, canSendNow else { return }
-        let body = composerText
-        // ⛔ ONLY A CHANNEL THAT CARRIES IMAGES SENDS THEM (max review), behind the hold.
-        let media = canAttach ? content.attachments : []
+        if let asked {
+            sends.replyQuestion = nil
+            guard asked.holds(message, in: sends.reply) else { return }
+            sends.keys.startOver(asked)
+        }
+        let attempt = sends.keys.attempt(message, from: sends.reply)
 
         content.sending = true
         content.sendFailure = nil
         setContent(content)
 
-        // ⚠️ ``sendReply(to:body:media:)`` picks the route: a WhatsApp reply names its sender.
-        switch await sendReply(to: recipient, body: body, media: media) {
+        // ⚠️ ``deliver(_:)`` picks the route: a WhatsApp reply names its sender.
+        switch await deliver(attempt) {
         case .success:
-            await finishSend(sent: media)
+            await finishSend(attempt)
             await noteMetaSend(to: recipient)
         case let .failure(error):
             // ⚠️ THE CONVERSATION STAYS, AND SO DO THE ATTACHMENTS. They are already
@@ -354,6 +358,7 @@ final class ThreadModel {
             latest.sending = false
             latest.sendFailure = FailureText.fromSend(error)
             setContent(latest)
+            askBeforeSendingAgain(attempt, after: error)
             await showWhatMayHaveGoneOut(error)
             await noteWindowRefusal(error, for: recipient)
             noteMetaWindowRefusal(error, for: recipient)
@@ -399,37 +404,6 @@ final class ThreadModel {
     }
 
     // MARK: - Internals
-
-    /// ⛔ THE PENDING AUTOSAVE IS CANCELLED FIRST. Without this a debounce armed by
-    /// the last keystroke fires AFTER the delete and re-creates the draft that was
-    /// just sent, which is the duplicate-reply bug in slow motion.
-    ///
-    /// ⚠️ AND THE SERVER DRAFT IS DELETED, NOT LEFT TO EXPIRE. A draft that survives
-    /// its own send is a message the operator sends twice on their next device.
-    private func finishSend(sent: [String]) async {
-        autosaveTask?.cancel()
-        autosaveTask = nil
-        composerText = ""
-        // ⚠️ AND THE SUBJECT WITH IT, so the next reply on this thread re-derives
-        // its own `Re:` from the message that has just been added rather than
-        // inheriting the one that went out.
-        composerSubject = ""
-        // ⛔ RETRIED ONCE, THEN NAMED. See ``draftNotice``.
-        if await !deleteDraft(), await !deleteDraft() {
-            draftNotice = Self.sentDraftSurvived
-        }
-        // ⛔ ONLY WHAT WENT OUT IS CLEARED (max review, #99 and #95): held images stay, as their
-        // sentence says, and so does one that landed mid-send. With no body they are not
-        // stored (a blank draft is a DELETE); the next keystroke's autosave writes them back.
-        let held = composerMedia.held
-        composerMedia = ComposerMedia(
-            attachments: composerMedia.attachments.filter { !sent.contains($0) },
-            held: held,
-            note: held.isEmpty ? nil : composerMedia.note
-        )
-        await load()
-        seedSubjectIfNeeded()
-    }
 
     /// The loaded content, whether or not the thread has any events.
     ///
