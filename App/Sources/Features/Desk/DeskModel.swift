@@ -353,18 +353,15 @@ struct DeskComposerState {
     /// The longest subject the route takes.
     static let subjectLimit = 200
 
-    /// How far over the limit the subject is, as "212/200", or nil while it fits.
-    ///
     /// ⚠️ UTF-16 UNITS, which is what the route counts: one emoji is two or more.
-    var subjectOverLimit: String? {
-        let length = trimmedSubject.utf16.count
-        return length > Self.subjectLimit ? "\(length)/\(Self.subjectLimit)" : nil
+    var subjectTooLong: Bool {
+        trimmedSubject.utf16.count > Self.subjectLimit
     }
 
     /// ⛔ THE ROUTE'S OWN RULE: a subject of 3 to 200 characters and a non-empty
     /// message. Checked here so an operator is not charged a round trip to be told,
     /// and the server still decides.
     var isComplete: Bool {
-        trimmedSubject.utf16.count >= 3 && subjectOverLimit == nil && !trimmedMessage.isEmpty
+        trimmedSubject.utf16.count >= 3 && !subjectTooLong && !trimmedMessage.isEmpty
     }
 }

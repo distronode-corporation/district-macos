@@ -1072,6 +1072,9 @@ extension DeskCopy {
     /// `desk.subject_label`
     internal static var subjectLabel: String { AppL10n.copyLocale == .frCA ? "Objet" : "Subject" }
 
+    /// `desk.subject_too_long`
+    internal static var subjectTooLong: String { AppL10n.copyLocale == .frCA ? "Limitez l'objet à 200 caractères." : "Keep the subject to 200 characters or fewer." }
+
     /// `desk.subtitle`
     internal static var subtitle: String { AppL10n.copyLocale == .frCA ? "Les billets de vos clients, créés par votre agent lorsqu'un appel ne peut pas être réglé. Ce n'est pas ici que vous soumettez une demande à Distronode." : "Your customers' tickets, filed by your agent when a call cannot be resolved. This is not where you raise something with Distronode." }
 
@@ -1706,6 +1709,9 @@ extension InboxCopy {
 
     /// `inbox.send`
     internal static var send: String { AppL10n.copyLocale == .frCA ? "Envoyer" : "Send" }
+
+    /// `inbox.send_again`
+    internal static var sendAgain: String { AppL10n.copyLocale == .frCA ? "Envoyer de nouveau" : "Send again" }
 
     /// `inbox.send_in_progress`
     internal static var sendInProgress: String { AppL10n.copyLocale == .frCA ? "Ce message est toujours en cours d'envoi. Vérifiez la conversation dans un instant." : "This message is still being sent. Check the conversation in a moment." }

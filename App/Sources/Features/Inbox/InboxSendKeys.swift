@@ -195,7 +195,7 @@ extension View {
             titleVisibility: .visible,
             presenting: message
         ) { message in
-            Button(InboxCopy.send) { send(message) }
+            Button(InboxCopy.sendAgain) { send(message) }
             Button(InboxCopy.cancel, role: .cancel) {}
         }
     }

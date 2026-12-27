@@ -2815,6 +2815,15 @@ screen = "desk"
 state = "reviewed"
 id = { swift = "DeskCopy.subjectLabel" }
 
+[desk.subject_too_long]
+en = "Keep the subject to 200 characters or fewer."
+fr = "Limitez l'objet à 200 caractères."
+ctx = "body"
+screen = "desk"
+state = "reviewed"
+id = { swift = "DeskCopy.subjectTooLong" }
+note = "Under the subject of a new ticket while it is over the service's limit and Create is unavailable."
+
 [desk.subtitle]
 en = "Your customers' tickets, filed by your agent when a call cannot be resolved. This is not where you raise something with Distronode."
 fr = "Les billets de vos clients, créés par votre agent lorsqu'un appel ne peut pas être réglé. Ce n'est pas ici que vous soumettez une demande à Distronode."
@@ -4384,6 +4393,15 @@ screen = "inbox.thread"
 state = "reviewed"
 id = { swift = "InboxCopy.send" }
 
+[inbox.send_again]
+en = "Send again"
+fr = "Envoyer de nouveau"
+ctx = "button"
+screen = "inbox"
+state = "reviewed"
+id = { swift = "InboxCopy.sendAgain" }
+note = "The button of the question over `inbox.send_unconfirmed`: it sends the message although it may already have gone out."
+
 [inbox.send_in_progress]
 en = "This message is still being sent. Check the conversation in a moment."
 fr = "Ce message est toujours en cours d'envoi. Vérifiez la conversation dans un instant."
@@ -4408,7 +4426,7 @@ ctx = "body"
 screen = "inbox"
 state = "reviewed"
 id = { swift = "InboxCopy.sendUnconfirmed" }
-note = "The service cannot tell whether the message went out. Also the question before it is sent anyway, over Send and Cancel. The website's sentence for `message_send_unconfirmed`, word for word; here until DistrictCore's error catalog has the code."
+note = "The service cannot tell whether the message went out. Also the question before it is sent anyway, over Send again and Cancel. The website's sentence for `message_send_unconfirmed`, word for word; here until DistrictCore's error catalog has the code."
 
 [inbox.sending]
 en = "Sending…"
