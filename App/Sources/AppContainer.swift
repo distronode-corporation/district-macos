@@ -95,9 +95,8 @@ final class AppContainer {
 
     let inbox: InboxRepository
 
-    /// The keys of Inbox sends whose answer never came. ⛔ ONE, and emptied when the session ends
-    /// (``SessionModel``); see the type.
-    let inboxSendKeys = InboxSendKeys()
+    /// Counted up by ``SessionModel`` when a session ends.
+    let sessionNumber = SessionNumber()
 
     /// This workspace's own support requests WITH DISTRONODE (`district/support/*`): the
     /// Support section, and reporting a message or a call (`ReportContentModel`).

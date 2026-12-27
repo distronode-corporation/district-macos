@@ -111,30 +111,25 @@ final class ComposeModel {
     /// "assume client". ``WorkspaceRole/fromWire(_:)`` fails closed.
     let canSend: Bool
 
-    private let inbox: InboxRepository
-    private let sendKeys: InboxSendKeys
-    private var draft = UUID()
-
-    /// The first message, and an email's subject.
-    ///
-    /// ⛔ HERE AND NOT ON THE SHEET, because closing the sheet to look at the conversation must
-    /// keep them, with the key of a send whose answer was lost. Emptied, the next words are a new
-    /// message.
+    /// ⛔ HERE AND NOT ON THE SHEET, so closing it to look at the conversation keeps it.
     var messageText = "" {
         didSet {
             if isBlank(messageText) {
-                draft = UUID()
+                firstSend.end()
             }
-            closeChangedQuestion()
+            firstSend.changed(to: outgoingMessage)
         }
     }
 
     var subject = "" {
-        didSet { closeChangedQuestion() }
+        didSet { firstSend.changed(to: outgoingMessage) }
     }
 
-    /// The send to ask about before it is made again although it may have gone out already.
-    private(set) var resendQuestion: SendAttempt?
+    /// This form's send whose answer has not come.
+    var firstSend = ComposerSend()
+
+    private let session: SessionNumber
+    private let inbox: InboxRepository
     private let contactsRepository: ContactsRepository
     private let role: WorkspaceRole?
 
@@ -145,8 +140,8 @@ final class ComposeModel {
         self.workspaceId = workspaceId
         self.role = role
         canSend = WorkspaceRole.allowsMutation(role)
+        session = container.sessionNumber
         inbox = container.inbox
-        sendKeys = container.inboxSendKeys
         contactsRepository = container.contacts
     }
 
@@ -168,12 +163,10 @@ final class ComposeModel {
     /// were the whole CRM.
     private(set) var contacts: [Contact] = []
 
-    /// Open the form: blank unless a message is waiting in it, then read the first window of
-    /// contacts.
+    /// Open the form, then read the first window of contacts.
     ///
-    /// ⛔ THE RESET IS HERE BECAUSE THE MODEL OUTLIVES THE SHEET. It is held at the inbox screen's
-    /// scope so a presentation cannot rebuild it mid-flight. ⚠️ A MESSAGE STAYS UNTIL IT WAS SENT
-    /// OR ITS BOX EMPTIED (``messageText``), with its recipient and what its last send said.
+    /// ⛔ THE RESET IS HERE BECAUSE THE MODEL OUTLIVES THE SHEET. ⚠️ A MESSAGE STAYS UNTIL IT WAS
+    /// SENT OR ITS BOX EMPTIED, with its recipient and what its last send said.
     ///
     /// ⚠️ THE CONTACT WINDOW IS RE-READ ON EVERY OPEN RATHER THAN CACHED. It is one
     /// indexed page and a contact added since the last open, by this operator, on
@@ -264,6 +257,110 @@ final class ComposeModel {
     }
 }
 
+/// The channel choice, and the one place in this client where a channel is DERIVED
+/// from the shape of an address.
+///
+/// ⛔ THIS IS THE EXCEPTION ``ReplyTarget`` EXISTS TO FORBID EVERYWHERE ELSE, AND IT
+/// IS CORRECT HERE FOR ONE REASON: THERE IS NO SERVER ANSWER TO CARRY. Every other
+/// producer of a ``ReplyTarget`` reads `canSms`/`canEmail` off a row the server
+/// computed, ``ConversationSummary/replyTargets`` from `conversations`,
+/// ``ResolvedThread/replyTarget`` from `messages/{id}`, because a thread that exists
+/// has a server-decided answer about how it can be reached. An address the operator
+/// has just typed has NO THREAD, no `Contact` row of its own necessarily, and
+/// therefore no such answer: there is nothing to ask and nothing to carry. The
+/// alternative is not "ask the server", it is "refuse to let anyone start a
+/// conversation", which is the gap this sheet closes.
+///
+/// ⛔ SO THE DERIVATION IS CONFINED TO ``ComposeRecipient/typed(_:)`` AND MUST STAY
+/// THERE. A picked contact takes its choices from the CRM's own columns
+/// (``Contact/phoneNumber``, ``Contact/email``) rather than from an `@` test, because
+/// for that recipient a stored answer DOES exist and a derivation beside it would be a
+/// second, disagreeing decision about the same value. ⛔ And nothing here may be
+/// copied into the thread screen, the search path or the notification path: all three
+/// have a server answer, and ignoring it produces a known bug (a reply box deciding
+/// that a customer who had only ever emailed cannot be texted).
+///
+/// ⚠️ THE SERVER'S OWN FALLBACK IS THE SAME TEST, WHICH IS WHY IT IS THE RIGHT ONE.
+/// `messages/{id}` picks the reply channel from the stored `type` first and falls back
+/// to email when the counterpart is an email address and SMS otherwise, and the
+/// server's address normaliser decides that on an `@`. Matching it means a typed address and
+/// the thread it creates agree about the channel from the first message onwards.
+extension ComposeModel {
+    /// Every channel the armed recipient can be reached on, best first.
+    ///
+    /// ⛔ ORDERED SMS-FIRST FOR A CONTACT WITH BOTH, WHICH IS THE OPPOSITE ORDERING
+    /// PROBLEM FROM A REPLY AND THEREFORE A DIFFERENT ANSWER. `replyTargets` prefers
+    /// the channel the customer has already used, because answering an email by text
+    /// is a surprise; here there is no history to follow, and the ordering falls back
+    /// to the same SMS-first default `replyTargets` uses when `channels` is empty.
+    /// ⚠️ Both choices are drawn, so nothing is hidden behind the default.
+    ///
+    /// ⚠️ A CONTACT WITH NEITHER ADDRESS PRODUCES AN EMPTY LIST AND CANNOT BE SENT TO.
+    /// The CRM is email-first and admits phone-less rows, so a row with no email and no
+    /// number is legal; ``canSendNow`` refuses rather than the sheet offering a Send
+    /// whose request has no `to`.
+    var channelChoices: [ReplyTarget] {
+        // ⚠️ UNWRAPPED FIRST RATHER THAN SWITCHED OVER THE OPTIONAL. Matching an enum's
+        // cases directly against an `Optional` of it works for simple cases and reads
+        // ambiguously with associated values; one `guard` costs a line and cannot be
+        // misread.
+        guard let recipient else { return [] }
+        switch recipient {
+        case let .contact(contact):
+            return Self.choices(for: contact)
+        case let .typed(address):
+            return [ReplyTarget(to: address, channel: Self.derivedChannel(of: address))]
+        }
+    }
+
+    /// The pair the send will use.
+    var target: ReplyTarget? {
+        let choices = channelChoices
+        guard choices.indices.contains(selectedChannel) else { return nil }
+        return choices[selectedChannel]
+    }
+
+    /// True when the outgoing channel is email, and therefore needs a subject.
+    ///
+    /// ⛔ THE SAME RULE THE THREAD COMPOSER ENFORCES, AND FOR THE SAME REASON:
+    /// `messages/send` substitutes "Message from District" for an absent or blank
+    /// subject and DELIVERS, so this is the last place a missing one can be caught. A
+    /// first email to a customer titled with our own literal is worse here than in a
+    /// reply, because it is the first thing they ever see from this workspace.
+    var requiresSubject: Bool {
+        target?.channel == MessageChannel.email
+    }
+
+    /// ⚠️ A CONTACT'S STORED COLUMNS, NEVER AN `@` TEST. See the ⛔ on this extension:
+    /// for a contact a stored answer exists, so deriving one beside it would be a
+    /// second decision about the same value.
+    /// ⚠️ Blank is treated as absent, because both columns are free text on a row an
+    /// operator can edit and a whitespace-only cell is not an address.
+    private static func choices(for contact: Contact) -> [ReplyTarget] {
+        var choices: [ReplyTarget] = []
+        if let phone = usable(contact.phoneNumber) {
+            choices.append(ReplyTarget(to: phone, channel: MessageChannel.sms))
+        }
+        if let email = usable(contact.email) {
+            choices.append(ReplyTarget(to: email, channel: MessageChannel.email))
+        }
+        return choices
+    }
+
+    private static func usable(_ value: String?) -> String? {
+        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return value
+    }
+
+    /// ⛔ AN `@` AND NOTHING ELSE, MATCHING THE SERVER ADDRESS NORMALISER'S OWN TEST. A
+    /// richer guess (digit counting, a regex) would disagree with the server about
+    /// exactly the inputs that are hard, and the server is the side that has to deliver
+    /// the message.
+    private static func derivedChannel(of address: String) -> String {
+        address.contains("@") ? MessageChannel.email : MessageChannel.sms
+    }
+}
+
 /// Sending the first message, and finding the thread it created.
 extension ComposeModel {
     /// Whether Send may be offered at all.
@@ -308,23 +405,21 @@ extension ComposeModel {
     ///   resolved. ⚠️ The caller dismisses on true and reads ``landing`` for the route;
     ///   false is a real failure and the sheet stays up holding what was typed.
     ///
-    /// ⛔ `asked` AS IN ``ThreadModel/send(again:)``.
+    /// ⚠️ `asked` as in ``ComposerSend/start(_:session:again:)``.
     func send(again asked: SendAttempt? = nil) async -> Bool {
-        guard canSendNow, let target, let message = outgoingMessage else { return false }
-        if let asked {
-            resendQuestion = nil
-            guard asked.holds(message, in: draft) else { return false }
-            sendKeys.startOver(asked)
-        }
-        let attempt = sendKeys.attempt(message, from: draft)
+        guard canSendNow, let target, let message = outgoingMessage,
+              let attempt = firstSend.start(message, session: session.value, again: asked) else { return false }
         sendState = .sending
-        let outcome = await sendKeys.send(attempt) {
+
+        let outcome = await SendKeyTransport.$key.withValue(attempt.key) {
             await inbox.send(workspaceId: workspaceId, target: target, body: message.body, subject: message.subject)
         }
+        guard attempt.session == session.value else { return false }
         switch outcome {
         case let .success(sent):
+            firstSend.succeeded(attempt)
             sendState = await .sent(resolve(sent.id))
-            if attempt.holds(outgoingMessage, in: draft) {
+            if attempt.message.says(outgoingMessage) {
                 startNewMessage()
             }
             return true
@@ -333,41 +428,24 @@ extension ComposeModel {
             // sender, an exhausted A2P registration, the per-workspace cap. Each needs
             // a different action from them, and "could not send" throws all of it away.
             sendState = .failed(FailureText.fromSend(error))
-            if sendKeys.asksBeforeSending(attempt, after: error), attempt.holds(outgoingMessage, in: draft) {
-                resendQuestion = attempt
-            }
+            firstSend.failed(attempt, error, now: outgoingMessage)
             return false
         }
     }
 
-    /// What Send would send now.
-    ///
-    /// ⚠️ NEVER A BLANK SUBJECT. `messages/send` reads
-    /// `(typeof subject === "string" && subject.trim()) || "Message from District"`,
-    /// so an empty subject and an absent one are the SAME thing to it, sending
-    /// `""` would look like a fix and be none.
+    /// ⚠️ NEVER A BLANK SUBJECT: to `messages/send` it is the same as none.
     private var outgoingMessage: OutgoingMessage? {
-        target.map { target in
+        target.map {
             let subject = requiresSubject && !isBlank(subject) ? subject : nil
-            return OutgoingMessage(channel: target.channel, to: target.to, body: messageText, subject: subject)
+            return OutgoingMessage(channel: $0.channel, to: $0.to, body: messageText, subject: subject)
         }
     }
 
     private func startNewMessage() {
         messageText = ""
         subject = ""
-        clearRecipient()
         query = ""
-    }
-
-    private func closeChangedQuestion() {
-        if let asked = resendQuestion, !asked.holds(outgoingMessage, in: draft) {
-            resendQuestion = nil
-        }
-    }
-
-    func dismissResendQuestion() {
-        resendQuestion = nil
+        clearRecipient()
     }
 
     /// Where the send landed, once it has.

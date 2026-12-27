@@ -71,7 +71,7 @@ final class ResendQuestionViewTests: XCTestCase {
             XCTAssertTrue(texts(in: first).contains(said.question), "\(texts(in: first))")
             attach(first, name: "resend-question-\(said.locale)")
             try press(said.cancel, in: first)
-            await waitUntil { window.attachedSheet == nil && model.sends.replyQuestion == nil }
+            await waitUntil { window.attachedSheet == nil && model.replySend.question == nil }
             XCTAssertEqual(sends(transport), 2, "Cancel sends nothing")
 
             await model.send()

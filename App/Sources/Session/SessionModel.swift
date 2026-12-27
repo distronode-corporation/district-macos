@@ -166,7 +166,7 @@ final class SessionModel {
             Task { await callStack.endSoftphone() }
         }
         if case .signedOut = next {
-            container.inboxSendKeys.sessionEnded()
+            container.sessionNumber.ended()
         }
         switch next {
         case .signedOut, .unavailable:
@@ -314,7 +314,7 @@ final class SessionModel {
             language?.signInCompleted()
             // ⚠️ AGAIN HERE, for a sign-in over a session that could not be checked, which never
             // passed through `signedOut` and may be somebody else's.
-            container.inboxSendKeys.sessionEnded()
+            container.sessionNumber.ended()
             await refreshPhase()
             // ⚠️ AFTER the phase is settled, so a model woken by the change reads a
             // coordinator that already holds a token rather than racing the refresh.

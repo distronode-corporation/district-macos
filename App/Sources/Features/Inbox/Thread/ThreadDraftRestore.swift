@@ -97,9 +97,7 @@ extension ThreadModel {
     func restoreDraft() async {
         guard !draftRestored else { return }
         draftRestored = true
-        let outcome = await sends.keys.saved.inOrder(sends.conversation) {
-            await inbox.draft(workspaceId: target.workspaceId, threadKey: target.threadKey)
-        }
+        let outcome = await inbox.draft(workspaceId: target.workspaceId, threadKey: target.threadKey)
         guard case let .success(stored) = outcome else {
             // ⛔ THE LATCH COMES BACK OFF. It is an in-flight lock as well as a "we have
             // the answer" flag, and a failure is not an answer; leaving it set would
@@ -108,17 +106,13 @@ extension ThreadModel {
             noteDraftUnread(outcome)
             return
         }
-        let known = sends.keys.saved.draft(of: stored, in: sends.conversation)
+        draftRead = true
         // ⛔ nil IS THE ORDINARY ANSWER, NOT A FAILURE. Almost every thread has no
         // draft, and the route answers `{success, draft: null}` rather than 404
         // precisely so the composer's normal open path is not an error in every log.
         guard let draft = stored else { return }
         guard composerText.isEmpty else { return }
         adoptDraft(draft.body)
-        // ⛔ THE SAME DRAFT AS IN THE WINDOW THAT SAVED IT, so a send whose answer was lost there
-        // keeps its key here. One saved elsewhere, or in an earlier session, is a new draft.
-        sends.saved = [.revision(draft.updatedAt)]
-        sends.reply = known ?? UUID()
         // ⚠️ AND THE SUBJECT COMES BACK WITH IT, THROUGH THE SAME NON-ARMING WRITE.
         // The column is null on an SMS thread and can hold an empty string, so a nil
         // check alone would put a blank line in the box and then refuse the send.
