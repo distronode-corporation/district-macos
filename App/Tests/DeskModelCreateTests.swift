@@ -131,7 +131,7 @@ final class DeskModelCreateTests: XCTestCase {
 
     /// The service refuses a subject over 200 characters, so Create is off for one. ⚠️ It counts
     /// UTF-16 units after trimming, so an emoji is two.
-    func testASubjectOverTheLimitIsNotOffered() async {
+    func testTheSubjectsLengthIsCountedAsTheServiceCountsIt() async {
         let transport = SettingsTransport([])
         let model = Self.model(transport)
         var draft = Self.draft
@@ -139,6 +139,12 @@ final class DeskModelCreateTests: XCTestCase {
         draft.subject = " " + String(repeating: "a", count: 200) + " "
         XCTAssertTrue(draft.isComplete)
         XCTAssertNil(draft.subjectOverLimit)
+
+        // The minimum is counted the same way: two emoji are four units.
+        draft.subject = "\u{1F600}\u{1F600}"
+        XCTAssertTrue(draft.isComplete)
+        draft.subject = "\u{1F600}"
+        XCTAssertFalse(draft.isComplete)
 
         for subject in [String(repeating: "a", count: 201), String(repeating: "a", count: 199) + "\u{1F600}"] {
             draft.subject = subject
