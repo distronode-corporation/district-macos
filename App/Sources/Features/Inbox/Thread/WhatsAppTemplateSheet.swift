@@ -60,7 +60,7 @@ struct WhatsAppTemplateSheet: View {
             buttons
         }
         .frame(minWidth: 460, idealWidth: 500, minHeight: 360, idealHeight: 440)
-        .task { await model.loadWhatsAppTemplates() }
+        .task { await model.openTemplateForm() }
         .accessibilityIdentifier(A11yID.Inbox.whatsAppTemplates)
     }
 

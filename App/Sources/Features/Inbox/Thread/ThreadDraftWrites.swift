@@ -51,10 +51,14 @@ extension ThreadModel {
         ))
     }
 
-    /// - Returns: whether the server draft is gone.
+    /// - Returns: whether the server draft is gone. ⛔ Also true once the session ended: asked
+    ///   again, the same request deletes the next person's draft.
     @discardableResult
     func deleteDraft() async -> Bool {
-        await noteDraftWrite(inbox.deleteDraft(workspaceId: target.workspaceId, threadKey: target.threadKey))
+        guard let result = await session.during({
+            await inbox.deleteDraft(workspaceId: target.workspaceId, threadKey: target.threadKey)
+        }) else { return true }
+        return noteDraftWrite(result)
     }
 
     @discardableResult

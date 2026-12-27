@@ -39,8 +39,7 @@ struct WhatsAppComposer {
     /// conversation, and two taps before a re-render must not send it twice.
     var sendingTemplate = false
     var templateFailure: FailureText?
-    /// The template's send whose answer has not come. ⚠️ Kept when the sheet closes, because the
-    /// sentence asks the operator to look at the conversation first.
+    /// The open template form's send whose answer has not come (``ThreadModel/openTemplateForm()``).
     var send = ComposerSend()
 }
 
@@ -71,7 +70,9 @@ extension ThreadModel {
             whatsApp.window = .unknown
             return
         }
-        let outcome = await inbox.whatsAppWindow(workspaceId: target.workspaceId, to: recipient.to)
+        guard let outcome = await session.during({
+            await inbox.whatsAppWindow(workspaceId: target.workspaceId, to: recipient.to)
+        }) else { return }
         guard whatsApp.windowReads.isLatest(read), !Task.isCancelled, target.replyTarget == recipient else { return }
         switch outcome {
         case let .success(response):
@@ -192,7 +193,9 @@ extension ThreadModel {
     /// failed read changes nothing.
     func showWhatMayHaveGoneOut(_ error: ApiError) async {
         guard SendErrorCode.mayHaveGoneOut(error), let selector = target.selector,
-              case let .success(page) = await inbox.timeline(workspaceId: target.workspaceId, selector: selector),
+              case let .success(page)? = await session.during({
+                  await inbox.timeline(workspaceId: target.workspaceId, selector: selector)
+              }),
               var latest = current else { return }
         latest.events = Self.merge(held: page.events, older: latest.events)
         setContent(latest)
@@ -204,6 +207,13 @@ extension ThreadModel {
             return nil
         }
         return to == recipient.to ? senderId : nil
+    }
+
+    /// The template sheet opened. ⛔ A NEW FORM IS A NEW MESSAGE, also with the same template and
+    /// values: the last form's send ended with it.
+    func openTemplateForm() async {
+        whatsApp.send.end()
+        await loadWhatsAppTemplates()
     }
 
     /// Read the sender's approved templates, for the template sheet.
@@ -261,28 +271,28 @@ extension ThreadModel {
         defer { whatsApp.sendingTemplate = false }
         whatsApp.templateFailure = nil
         let workspaceId = target.workspaceId
-        let outcome = await SendKeyTransport.$key.withValue(attempt.key) {
-            await inbox.sendWhatsAppTemplate(
-                workspaceId: workspaceId,
-                to: to,
-                senderId: attempt.message.senderId ?? senderId,
-                template: template,
-                variables: values
-            )
-        }
-        guard attempt.session == session.value else { return false }
+        guard let outcome = await session.during({
+            await SendKeyTransport.$key.withValue(attempt.key) {
+                await inbox.sendWhatsAppTemplate(
+                    workspaceId: workspaceId,
+                    to: to,
+                    senderId: attempt.message.senderId ?? senderId,
+                    template: template,
+                    variables: values
+                )
+            }
+        }) else { return false }
         switch outcome {
         case .success:
             whatsApp.send.succeeded(attempt)
             // ⛔ THE TEMPLATE DID NOT GO OUT THROUGH THE COMPOSER, SO THE COMPOSER'S IMAGES STAY
             // (Seer, #99 and #95): the re-read puts them back (``ThreadModel/composerMedia``),
             // and so does a later retry when this re-read fails.
-            await load()
-            await refreshWhatsAppWindow()
-            return true
+            guard await session.during({ await load() }) != nil else { return false }
+            return await session.during { await refreshWhatsAppWindow() } != nil
         case let .failure(error):
             whatsApp.templateFailure = FailureText.fromSend(error)
-            await showWhatMayHaveGoneOut(error)
+            guard await session.during({ await showWhatMayHaveGoneOut(error) }) != nil else { return false }
             whatsApp.send.failed(attempt, error, now: message)
             return false
         }

@@ -404,21 +404,21 @@ extension ComposeModel {
     /// - Returns: true when the message went out, whether or not a thread could be
     ///   resolved. ⚠️ The caller dismisses on true and reads ``landing`` for the route;
     ///   false is a real failure and the sheet stays up holding what was typed.
-    ///
-    /// ⚠️ `asked` as in ``ComposerSend/start(_:session:again:)``.
     func send(again asked: SendAttempt? = nil) async -> Bool {
         guard canSendNow, let target, let message = outgoingMessage,
               let attempt = firstSend.start(message, session: session.value, again: asked) else { return false }
         sendState = .sending
 
-        let outcome = await SendKeyTransport.$key.withValue(attempt.key) {
-            await inbox.send(workspaceId: workspaceId, target: target, body: message.body, subject: message.subject)
-        }
-        guard attempt.session == session.value else { return false }
+        guard let outcome = await session.during({
+            await SendKeyTransport.$key.withValue(attempt.key) {
+                await inbox.send(workspaceId: workspaceId, target: target, body: message.body, subject: message.subject)
+            }
+        }) else { return false }
         switch outcome {
         case let .success(sent):
             firstSend.succeeded(attempt)
-            sendState = await .sent(resolve(sent.id))
+            guard let route = await session.during({ await resolve(sent.id) }) else { return false }
+            sendState = .sent(route)
             if attempt.message.says(outgoingMessage) {
                 startNewMessage()
             }

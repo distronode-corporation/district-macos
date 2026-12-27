@@ -60,11 +60,9 @@ extension ThreadModel {
             meta.window = .unknown
             return
         }
-        let outcome = await inbox.metaWindow(
-            workspaceId: target.workspaceId,
-            channel: recipient.channel,
-            to: recipient.to
-        )
+        guard let outcome = await session.during({
+            await inbox.metaWindow(workspaceId: target.workspaceId, channel: recipient.channel, to: recipient.to)
+        }) else { return }
         guard meta.reads.isLatest(read), !Task.isCancelled, target.replyTarget == recipient else { return }
         switch outcome {
         case let .success(window):

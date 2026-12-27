@@ -125,6 +125,14 @@ final class SessionNumber {
     func ended() {
         value += 1
     }
+
+    /// What `work` answered, or nil when the session ended while it ran: then nothing of it may be
+    /// shown, cleared or opened, and no further request made, in front of the next person.
+    func during<Answer>(_ work: () async -> Answer) async -> Answer? {
+        let started = value
+        let answer = await work()
+        return started == value ? answer : nil
+    }
 }
 
 /// The send route's two answers for a key whose message may have gone out.
