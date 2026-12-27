@@ -33,16 +33,21 @@ extension ThreadModel {
         // nor a save while the thread is re-read or could not be (``ThreadModel/composerMedia``,
         // which every content change keeps equal to what is shown).
         let mediaUrls = composerMedia.all
-        await sends.keys.saved.inOrder(sends.conversation) { [self] in
+        await sends.keys.saved.inOrder(sends.conversation) {
             // ⛔ NEVER INTO THE DRAFTS OF WHOEVER SIGNED IN SINCE.
             guard sends.isCurrent else { return }
-            let result = await inbox.saveDraft(
-                workspaceId: target.workspaceId,
-                threadKey: target.threadKey,
-                body: text,
-                subject: subject,
-                mediaUrls: mediaUrls
-            )
+            // ⚠️ THE REQUEST IS A TASK OF ITS OWN: a send that succeeds cancels the autosave, and a
+            // save on its way must still hear its revision, or the delete after it would not
+            // know the row.
+            let result = await Task {
+                await inbox.saveDraft(
+                    workspaceId: target.workspaceId,
+                    threadKey: target.threadKey,
+                    body: text,
+                    subject: subject,
+                    mediaUrls: mediaUrls
+                )
+            }.value
             guard sends.isCurrent else { return }
             let mark: DraftMark
             if case let .success(row?) = result {
@@ -72,7 +77,7 @@ extension ThreadModel {
     /// - Returns: false when it may still be there.
     @discardableResult
     func deleteDraft(retrying: Bool = false) async -> Bool {
-        await sends.keys.saved.inOrder(sends.conversation) { [self] in
+        await sends.keys.saved.inOrder(sends.conversation) {
             let gone = await deleteSavedRow()
             guard retrying, !gone else { return gone }
             return await deleteSavedRow()
