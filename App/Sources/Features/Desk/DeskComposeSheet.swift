@@ -68,11 +68,12 @@ struct DeskComposeSheet: View {
                 text: Binding(get: { draft.subject }, set: { draft.subject = $0 }),
                 enabled: !model.creating
             )
-            if let over = draft.subjectOverLimit {
-                // ⚠️ WHY CREATE IS OFF: the subject's length beside the most the service takes.
-                Text(verbatim: over)
+            if draft.subjectTooLong {
+                // ⚠️ WHY CREATE IS OFF.
+                Text(DeskCopy.subjectTooLong)
                     .font(DistrictType.labelSmall)
                     .foregroundStyle(colors.destructive)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             SettingsField(
                 label: DeskCopy.messageLabel,

@@ -138,7 +138,7 @@ final class DeskModelCreateTests: XCTestCase {
 
         draft.subject = " " + String(repeating: "a", count: 200) + " "
         XCTAssertTrue(draft.isComplete)
-        XCTAssertNil(draft.subjectOverLimit)
+        XCTAssertFalse(draft.subjectTooLong)
 
         // The minimum is counted the same way: two emoji are four units.
         draft.subject = "\u{1F600}\u{1F600}"
@@ -149,7 +149,7 @@ final class DeskModelCreateTests: XCTestCase {
         for subject in [String(repeating: "a", count: 201), String(repeating: "a", count: 199) + "\u{1F600}"] {
             draft.subject = subject
             XCTAssertFalse(draft.isComplete)
-            XCTAssertEqual(draft.subjectOverLimit, "201/200")
+            XCTAssertTrue(draft.subjectTooLong)
             let created = await model.createTicket(draft)
             XCTAssertFalse(created)
         }
