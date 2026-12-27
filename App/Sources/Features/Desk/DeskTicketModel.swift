@@ -16,9 +16,9 @@ enum DeskThreadState {
 /// optimistically would tell an operator their customer had been answered when the
 /// message may never have been stored, the worst failure this screen can produce,
 /// because the customer is waiting. ``DeskReplyOutcome`` makes the two cases explicit:
-/// a posted reply carries the row, and a deduplicated one with no body means the reply
-/// is safe and this response cannot show it, so the thread is REFETCHED rather than
-/// left looking as though nothing was sent.
+/// a posted reply carries the row, and a deduplicated one with no body names nothing that
+/// was saved, so the draft and its key stay and the thread is REFETCHED in case the reply
+/// is there.
 ///
 /// ⛔ THE ECHOED TICKET IS ADOPTED AFTER EVERY WRITE, never the value that was asked
 /// for. A team reply auto-sets `waiting` unless the ticket is resolved, and resolving
@@ -95,9 +95,8 @@ final class DeskTicketModel {
     /// is the one the write returned; reconstructing it client-side is how two
     /// slightly different timestamps end up on one screen.
     ///
-    /// ⛔ THE OTHER OUTCOME REFETCHES AND SAYS SO. The reply is safe and unduplicated
-    /// and this response cannot show it, which is neither a success to stay silent
-    /// about nor a failure to report.
+    /// ⛔ THE OTHER OUTCOME IS NOT KNOWN YET. It says that a submit with this key arrived, and
+    /// that one can still fail to be saved, so the draft and its key stay.
     func sendReply() async {
         guard canSend else { return }
         let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -121,10 +120,8 @@ final class DeskTicketModel {
                 append(reply)
             }
         case .success(.deduplicatedWithoutBody):
-            replyKey.succeeded(body)
-            notice = DeskCopy.replySentNotShown
-            draft = ""
-            await rereadAfterReply()
+            await reread()
+            notice = DeskWrite.stillSaving
         case let .failure(error):
             // ⚠️ THE DRAFT SURVIVES A FAILURE. Losing a typed reply because the request
             // failed would be two losses for one fault.
@@ -165,12 +162,19 @@ final class DeskTicketModel {
     /// ⛔ A FAILED READ LEAVES THE THREAD THAT WAS ON SCREEN and says that the reply was sent.
     /// A failure in its place would hide that, and the reply would be typed again.
     private func rereadAfterReply() async {
-        let shown = thread
-        await reload()
-        if ticket == nil {
-            thread = shown
+        if await !reread() {
             notice = DeskCopy.replySentNotShown
         }
+    }
+
+    /// Read the thread again, and keep the one on screen when that fails. True when it was read.
+    @discardableResult
+    private func reread() async -> Bool {
+        let shown = thread
+        await reload()
+        guard ticket == nil else { return true }
+        thread = shown
+        return false
     }
 
     /// ⛔ THE MERGE ITSELF LIVES IN `DistrictModel`, NOT HERE. `App/` has no test lane
