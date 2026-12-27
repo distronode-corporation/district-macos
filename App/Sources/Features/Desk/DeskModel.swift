@@ -365,6 +365,6 @@ struct DeskComposerState {
     /// message. Checked here so an operator is not charged a round trip to be told,
     /// and the server still decides.
     var isComplete: Bool {
-        trimmedSubject.count >= 3 && subjectOverLimit == nil && !trimmedMessage.isEmpty
+        trimmedSubject.utf16.count >= 3 && subjectOverLimit == nil && !trimmedMessage.isEmpty
     }
 }
