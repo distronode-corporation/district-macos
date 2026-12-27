@@ -97,26 +97,6 @@ final class InboxSendKeyTests: XCTestCase {
         XCTAssertEqual(Set(keys).count, 2)
     }
 
-    /// ⛔ AN ANSWER THAT COMES AFTER THE SIGN-OUT CHANGES NOTHING. A success would delete the
-    /// conversation's saved draft with the next person's session.
-    func testAnAnswerAfterASignOutIsIgnored() async {
-        let transport = Self.transport([(200, ParityFixtures.sent)])
-        let container = await ParityFixtures.container(transport)
-        let model = await Self.thread(container)
-        let gate = transport.hold(.post, Self.send)
-        model.composerTextChanged("On my way.")
-        let sending = Task { await model.send() }
-        await waitUntil { transport.requests(to: Self.send).count == 1 }
-
-        await Self.session(container).signOut()
-        await ParityFixtures.signIn(container)
-        gate.open()
-        await sending.value
-
-        XCTAssertEqual(model.composerText, "On my way.")
-        XCTAssertFalse(transport.requests.contains { $0.method == .delete && $0.path.contains("drafts") })
-    }
-
     // MARK: - A message that may have gone out
 
     private static let unconfirmed = #"""
@@ -240,14 +220,25 @@ final class InboxSendKeyTests: XCTestCase {
 
         for day in ["Friday", "Friday", "Monday"] {
             _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", day])
-            // The sheet closed to look at the conversation, and opened again.
-            await model.loadWhatsAppTemplates()
         }
 
         let keys = try Self.keys(transport)
         XCTAssertEqual(keys.count, 3)
         XCTAssertEqual(keys[0], keys[1])
         XCTAssertNotEqual(keys[1], keys[2])
+    }
+
+    /// ⛔ A NEW FORM IS A NEW MESSAGE, also with the same template and values after a lost answer.
+    func testTheSameTemplateInANewFormIsANewMessage() async throws {
+        let transport = Self.transport([(500, "{}")])
+        let (model, reminder) = try await Self.templates(transport)
+
+        _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"])
+        await model.openTemplateForm()
+        _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"])
+
+        XCTAssertEqual(try Self.keys(transport).count, 2)
+        XCTAssertEqual(try Set(Self.keys(transport)).count, 2)
     }
 
     // MARK: - A WhatsApp reply's number

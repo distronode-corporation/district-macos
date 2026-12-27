@@ -219,7 +219,10 @@ final class ThreadModel {
             return
         }
         state = .loading
-        switch await inbox.timeline(workspaceId: target.workspaceId, selector: selector) {
+        guard let outcome = await session.during({
+            await inbox.timeline(workspaceId: target.workspaceId, selector: selector)
+        }) else { return }
+        switch outcome {
         case let .success(page):
             setContent(.from(page, media: composerMedia))
         case let .failure(error):
@@ -343,12 +346,10 @@ final class ThreadModel {
         setContent(content)
 
         // ⚠️ ``deliver(_:)`` picks the route: a WhatsApp reply names its sender.
-        let outcome = await deliver(attempt)
-        // ⛔ THE ANSWER BELONGS TO SOMEBODY WHO SIGNED OUT: it changes nothing here.
-        guard attempt.session == session.value else { return }
+        guard let outcome = await session.during({ await deliver(attempt) }) else { return }
         switch outcome {
         case .success:
-            await finishSend(attempt)
+            guard await session.during({ await finishSend(attempt) }) != nil else { return }
             await noteMetaSend(to: recipient)
         case let .failure(error):
             // ⚠️ THE CONVERSATION STAYS, AND SO DO THE ATTACHMENTS. They are already
@@ -360,8 +361,8 @@ final class ThreadModel {
             latest.sendFailure = FailureText.fromSend(error)
             setContent(latest)
             replySend.failed(attempt, error, now: outgoingMessage)
-            await showWhatMayHaveGoneOut(error)
-            await noteWindowRefusal(error, for: recipient)
+            guard await session.during({ await showWhatMayHaveGoneOut(error) }) != nil,
+                  await session.during({ await noteWindowRefusal(error, for: recipient) }) != nil else { return }
             noteMetaWindowRefusal(error, for: recipient)
         }
     }
@@ -435,13 +436,10 @@ final class ThreadModel {
         // its own `Re:` from the message that has just been added rather than
         // inheriting the one that went out.
         composerSubject = ""
-        // ⛔ RETRIED ONCE, THEN NAMED. See ``draftNotice``. ⛔ NEVER AS SOMEBODY ELSE: after a
-        // sign-out the same request deletes the next person's draft.
-        if await !deleteDraft() {
-            guard attempt.session == session.value else { return }
-            if await !deleteDraft() {
-                draftNotice = Self.sentDraftSurvived
-            }
+        // ⛔ RETRIED ONCE, THEN NAMED. See ``draftNotice``.
+        guard let gone = await session.during({ await deleteDraft() ? true : await deleteDraft() }) else { return }
+        if !gone {
+            draftNotice = Self.sentDraftSurvived
         }
         let sent = attempt.message.mediaUrls
         // ⛔ ONLY WHAT WENT OUT IS CLEARED (max review, #99 and #95): held images stay, as their
@@ -453,7 +451,7 @@ final class ThreadModel {
             held: held,
             note: held.isEmpty ? nil : composerMedia.note
         )
-        await load()
+        guard await session.during({ await load() }) != nil else { return }
         seedSubjectIfNeeded()
     }
 
