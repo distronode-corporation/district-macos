@@ -129,6 +129,27 @@ final class DeskModelCreateTests: XCTestCase {
         XCTAssertEqual(Set(keys).count, 3)
     }
 
+    /// The service refuses a subject over 200 characters, so Create is off for one. ⚠️ It counts
+    /// UTF-16 units after trimming, so an emoji is two.
+    func testASubjectOverTheLimitIsNotOffered() async {
+        let transport = SettingsTransport([])
+        let model = Self.model(transport)
+        var draft = Self.draft
+
+        draft.subject = " " + String(repeating: "a", count: 200) + " "
+        XCTAssertTrue(draft.isComplete)
+        XCTAssertNil(draft.subjectOverLimit)
+
+        for subject in [String(repeating: "a", count: 201), String(repeating: "a", count: 199) + "\u{1F600}"] {
+            draft.subject = subject
+            XCTAssertFalse(draft.isComplete)
+            XCTAssertEqual(draft.subjectOverLimit, "201/200")
+            let created = await model.createTicket(draft)
+            XCTAssertFalse(created)
+        }
+        XCTAssertTrue(transport.requests.isEmpty)
+    }
+
     func testBlanksAroundAFieldKeepTheKey() async throws {
         let transport = SettingsTransport(responses: [(500, "{}"), (500, "{}")])
         let model = Self.model(transport)
