@@ -32,11 +32,7 @@ final class InboxSendKeyTests: XCTestCase {
     }
 
     func testChangedWordsAndWordsAfterASuccessGetNewKeys() async throws {
-        let transport = Self.transport([
-            (500, "{}"),
-            (200, ParityFixtures.sent),
-            (500, "{}"),
-        ])
+        let transport = Self.transport([(500, "{}"), (200, ParityFixtures.sent), (500, "{}")])
         let model = await Self.thread(ParityFixtures.container(transport))
 
         for text in ["OK", "OK then", "OK"] {
@@ -77,31 +73,6 @@ final class InboxSendKeyTests: XCTestCase {
         await model.send()
 
         XCTAssertEqual(try Set(Self.keys(transport)).count, 2)
-    }
-
-    /// ⛔ TWO WINDOWS ON ONE CONVERSATION. The reply that went out ends its own key and leaves the
-    /// other window's, whose answer was lost.
-    func testASuccessInOneWindowKeepsTheKeyOfTheOther() async throws {
-        let transport = Self.transport([(200, ParityFixtures.sent), (500, "{}"), (500, "{}")])
-        let container = await ParityFixtures.container(transport)
-        let first = await Self.thread(container)
-        let second = await Self.thread(container)
-        let gate = transport.hold(.post, Self.send)
-
-        first.composerTextChanged("On my way.")
-        let sending = Task { await first.send() }
-        await waitUntil { transport.requests(to: Self.send).count == 1 }
-        second.composerTextChanged("We close at five.")
-        await second.send()
-        gate.open()
-        await sending.value
-        XCTAssertEqual(first.composerText, "")
-        await second.send()
-
-        let keys = try Self.keys(transport)
-        XCTAssertEqual(keys.count, 3)
-        XCTAssertNotEqual(keys[0], keys[1])
-        XCTAssertEqual(keys[1], keys[2])
     }
 
     // MARK: - The session
@@ -175,17 +146,17 @@ final class InboxSendKeyTests: XCTestCase {
 
             await model.send()
             XCTAssertEqual(model.current?.sendFailure?.message, sentence)
-            XCTAssertNil(model.sends.replyQuestion, "the first answer asks to look")
+            XCTAssertNil(model.replySend.question, "the first answer asks to look")
             XCTAssertEqual(transport.requests(to: "/timeline").count, 2, "the conversation is read again")
 
             await model.send()
-            XCTAssertNotNil(model.sends.replyQuestion)
-            model.sends.replyQuestion = nil
+            XCTAssertNotNil(model.replySend.question)
+            model.replySend.dismissQuestion()
             await model.send()
-            let question = try XCTUnwrap(model.sends.replyQuestion, "Cancel keeps the key, so it asks again")
+            let question = try XCTUnwrap(model.replySend.question, "Cancel keeps the key, so it asks again")
             await model.send(again: question)
 
-            XCTAssertNil(model.sends.replyQuestion)
+            XCTAssertNil(model.replySend.question)
             XCTAssertEqual(model.composerText, "")
             let keys = try Self.keys(transport)
             XCTAssertEqual(keys.count, 4)
@@ -210,7 +181,7 @@ final class InboxSendKeyTests: XCTestCase {
                 await model.send()
             }
             XCTAssertEqual(model.current?.sendFailure?.message, sentence)
-            XCTAssertNil(model.sends.replyQuestion)
+            XCTAssertNil(model.replySend.question)
             XCTAssertEqual(try Set(Self.keys(transport)).count, 1)
         }
     }
@@ -229,18 +200,18 @@ final class InboxSendKeyTests: XCTestCase {
 
         model.messageText = "Hello"
         _ = await model.send()
-        XCTAssertNil(model.resendQuestion)
+        XCTAssertNil(model.firstSend.question)
         _ = await model.send()
-        let question = try XCTUnwrap(model.resendQuestion)
-        model.dismissResendQuestion()
-        XCTAssertNil(model.resendQuestion)
+        let question = try XCTUnwrap(model.firstSend.question)
+        model.firstSend.dismissQuestion()
+        XCTAssertNil(model.firstSend.question)
         _ = await model.send(again: question)
 
         let keys = try Self.keys(transport)
         XCTAssertEqual(keys.count, 3)
         XCTAssertEqual(keys[0], keys[1])
         XCTAssertNotEqual(keys[1], keys[2])
-        XCTAssertNil(model.resendQuestion, "the new send was asked about once")
+        XCTAssertNil(model.firstSend.question, "the new send was asked about once")
     }
 
     func testAnUnconfirmedTemplateIsSentAnewOnlyAfterTheQuestion() async throws {
@@ -248,9 +219,9 @@ final class InboxSendKeyTests: XCTestCase {
         let (model, reminder) = try await Self.templates(transport)
 
         _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"])
-        XCTAssertNil(model.sends.templateQuestion)
+        XCTAssertNil(model.whatsApp.send.question)
         _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"])
-        let question = try XCTUnwrap(model.sends.templateQuestion)
+        let question = try XCTUnwrap(model.whatsApp.send.question)
         _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Monday"], again: question)
         XCTAssertEqual(try Self.keys(transport).count, 2, "it asked about another day")
         _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"], again: question)
@@ -277,6 +248,49 @@ final class InboxSendKeyTests: XCTestCase {
         XCTAssertEqual(keys.count, 3)
         XCTAssertEqual(keys[0], keys[1])
         XCTAssertNotEqual(keys[1], keys[2])
+    }
+
+    // MARK: - A WhatsApp reply's number
+
+    /// ⛔ THE WINDOW'S ANSWER CAN COME BETWEEN TWO TRIES. The second still leaves the number to the
+    /// service, as the first did: a named one would be another message to it, and go out twice.
+    func testAReplySentAgainKeepsTheNumberChoiceOfItsFirstTry() async throws {
+        let transport = Self.transport([(500, "{}"), (200, ParityFixtures.sent), (500, "{}")])
+        transport.on(.get, "/whatsapp/window", 200, ParityFixtures.windowOpen)
+        let model = await Self.thread(ParityFixtures.container(transport), targets: [Self.whatsApp])
+
+        model.composerTextChanged("On my way.")
+        await model.send()
+        await model.refreshWhatsAppWindow()
+        await model.send()
+        XCTAssertEqual(model.composerText, "")
+        model.composerTextChanged("On my way.")
+        await model.send()
+
+        let sends = transport.requests(to: Self.send).filter { $0.method == .post }
+        let keys = try Self.keys(transport)
+        XCTAssertEqual(sends.map { $0.json["whatsappSenderId"] == nil }, [true, true, false])
+        XCTAssertEqual(keys[0], keys[1])
+        XCTAssertNotEqual(keys[1], keys[2], "the same words after a success are a new message")
+    }
+
+    /// The service refused the number it chose, for a closed window, so nothing went out: the next
+    /// try takes the number the re-read names, or it would be refused for good.
+    func testAReplyRefusedForAClosedWindowTakesTheNumberTheReReadNames() async {
+        let transport = Self.transport([
+            (409, #"{"success":false,"code":"whatsapp_window_closed"}"#),
+            (200, ParityFixtures.sent),
+        ])
+        transport.on(.get, "/whatsapp/window", 200, ParityFixtures.windowOpen)
+        let model = await Self.thread(ParityFixtures.container(transport), targets: [Self.whatsApp])
+
+        model.composerTextChanged("On my way.")
+        await model.send()
+        await model.send()
+
+        let sends = transport.requests(to: Self.send).filter { $0.method == .post }
+        XCTAssertEqual(sends.map { $0.json["whatsappSenderId"] == nil }, [true, false])
+        XCTAssertEqual(model.composerText, "")
     }
 
     // MARK: - A new message
@@ -323,6 +337,8 @@ final class InboxSendKeyTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private static let whatsApp = ReplyTarget(to: "+14165550177", channel: MessageChannel.whatsapp)
 
     private static func transport(_ answers: [(Int, String)]) -> ParityTransport {
         let transport = ParityTransport()

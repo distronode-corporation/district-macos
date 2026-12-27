@@ -86,8 +86,8 @@ struct WhatsAppTemplateSheet: View {
             .macSheetDefaultButton()
             .accessibilityIdentifier(A11yID.Inbox.whatsAppTemplateSend)
             .resendQuestion(
-                model.sends.templateQuestion,
-                onDismiss: { model.sends.templateQuestion = nil },
+                model.whatsApp.send.question,
+                onDismiss: { model.whatsApp.send.dismissQuestion() },
                 send: { asked in
                     Task {
                         if await model.sendWhatsAppTemplate(template, variables: values, again: asked) {

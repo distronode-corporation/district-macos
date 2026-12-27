@@ -315,8 +315,8 @@ struct ComposeSheet: View {
             .disabled(!model.canSendNow)
             .keyboardShortcut(.districtSubmit)
             .macSheetDefaultButton()
-            .resendQuestion(model.resendQuestion, onDismiss: { model.dismissResendQuestion() }, send: { asked in
-                Task { await finish(model.send(again: asked)) }
+            .resendQuestion(model.firstSend.question, onDismiss: { model.firstSend.dismissQuestion() }, send: { asked in
+                Task { await submit(again: asked) }
             })
     }
 
@@ -325,12 +325,8 @@ struct ComposeSheet: View {
     /// up with the text still in it would invite a second send, a second charge and a
     /// duplicate for the customer. The caller refreshes the list instead; the new
     /// thread is at the top of it.
-    private func submit() async {
-        await finish(model.send())
-    }
-
-    private func finish(_ sent: Bool) {
-        guard sent else { return }
+    private func submit(again asked: SendAttempt? = nil) async {
+        guard await model.send(again: asked) else { return }
         onSent(model.landing)
         dismiss()
     }
