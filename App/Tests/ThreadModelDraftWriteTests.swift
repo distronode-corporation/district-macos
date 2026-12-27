@@ -13,10 +13,19 @@ import XCTest
 @MainActor
 final class ThreadModelDraftWriteTests: XCTestCase {
     func testAPostSendDeleteThatFailsTwiceIsNamed() async {
-        let transport = ScriptedTransport([Self.timeline, Self.sent, Self.refused, Self.refused])
+        let transport = ScriptedTransport([
+            Self.timeline,
+            Self.saved,
+            Self.sent,
+            Self.saved,
+            Self.refused,
+            Self.saved,
+            Self.refused,
+        ])
         let model = Self.model(transport)
         await model.load()
         model.composerTextChanged("On my way.")
+        await model.flushDraft()
 
         await model.send()
 
@@ -25,10 +34,13 @@ final class ThreadModelDraftWriteTests: XCTestCase {
     }
 
     func testAPostSendDeleteThatSucceedsOnTheRetryLeavesNothingToSay() async {
-        let transport = ScriptedTransport([Self.timeline, Self.sent, Self.refused, Self.deleted, Self.timeline])
+        let transport = ScriptedTransport([
+            Self.timeline, Self.saved, Self.sent, Self.saved, Self.refused, Self.saved, Self.deleted, Self.timeline,
+        ])
         let model = Self.model(transport)
         await model.load()
         model.composerTextChanged("On my way.")
+        await model.flushDraft()
 
         await model.send()
 
@@ -37,10 +49,18 @@ final class ThreadModelDraftWriteTests: XCTestCase {
     }
 
     func testAPostSendDeleteThatLandsFirstTimeIsNotRetried() async {
-        let transport = ScriptedTransport([Self.timeline, Self.sent, Self.deleted, Self.timeline])
+        let transport = ScriptedTransport([
+            Self.timeline,
+            Self.saved,
+            Self.sent,
+            Self.saved,
+            Self.deleted,
+            Self.timeline,
+        ])
         let model = Self.model(transport)
         await model.load()
         model.composerTextChanged("On my way.")
+        await model.flushDraft()
 
         await model.send()
 
@@ -62,33 +82,27 @@ final class ThreadModelDraftWriteTests: XCTestCase {
     }
 
     func testAFailedBlankBoxDeleteIsSaidToo() async {
-        let transport = ScriptedTransport([Self.noDraft, Self.refused])
+        let transport = ScriptedTransport([Self.saved, Self.saved, Self.refused])
         let model = Self.model(transport)
-        await model.restoreDraft()
+        await model.persistDraft("Half a reply, finished")
 
-        let handled = await model.deleteDraftIfBlank("   ")
+        await model.persistDraft("   ")
 
-        XCTAssertTrue(handled)
         XCTAssertEqual(transport.count(of: .delete), 1)
         XCTAssertEqual(model.draftNotice, ThreadModel.draftNotSaved)
     }
 
-    /// ⛔ NO BLANK-BOX DELETE BEFORE THE DRAFT HAS BEEN READ (Seer, #99, 4489056023): after a
-    /// failed read the server may hold a reply nobody has seen, and clearing the box must not
-    /// delete it unread. Once a read answers, a blank box deletes again.
-    func testABlankBoxDeletesNothingUntilTheDraftHasBeenRead() async {
-        let transport = ScriptedTransport([Self.refused, Self.noDraft, Self.deleted])
+    /// ⛔ A BLANK BOX DELETES ONLY A DRAFT THIS COMPOSER SAVED OR SHOWED (Seer, #99, 4489056023):
+    /// after a failed read the service may hold a reply nobody has seen.
+    func testABlankBoxDeletesNothingItHasNotSeen() async {
+        let transport = ScriptedTransport([Self.refused, Self.saved, Self.saved, Self.deleted])
         let model = Self.model(transport)
         await model.restoreDraft()
-        XCTAssertFalse(model.draftRead, "the read failed")
-
-        let handled = await model.deleteDraftIfBlank("")
         await model.persistDraft("  ")
+        XCTAssertEqual(transport.count(of: .delete), 0, "the read failed")
 
-        XCTAssertTrue(handled, "the blank case is handled, with no write")
-        XCTAssertEqual(transport.count(of: .delete), 0)
         await model.restoreDraft()
-        XCTAssertTrue(model.draftRead)
+        XCTAssertEqual(model.composerText, "Half a reply, finished")
         await model.persistDraft("")
         XCTAssertEqual(transport.count(of: .delete), 1)
     }
@@ -97,13 +111,11 @@ final class ThreadModelDraftWriteTests: XCTestCase {
     /// 4489168707): the server then holds only this composer's own text, which would otherwise
     /// come back on the next open.
     func testASaveThatLandsAfterAFailedReadLetsABlankBoxDelete() async {
-        let transport = ScriptedTransport([Self.refused, Self.saved, Self.deleted])
+        let transport = ScriptedTransport([Self.refused, Self.saved, Self.saved, Self.deleted])
         let model = Self.model(transport)
         await model.restoreDraft()
-        XCTAssertFalse(model.draftRead, "the read failed")
 
         await model.persistDraft("Half a reply, finished")
-        XCTAssertTrue(model.draftRead, "the save landed")
         await model.persistDraft("")
 
         XCTAssertEqual(transport.count(of: .delete), 1)
@@ -139,8 +151,6 @@ final class ThreadModelDraftWriteTests: XCTestCase {
     """#)
 
     private static let deleted = (200, #"{"success":true}"#)
-
-    private static let noDraft = (200, #"{"success":true,"draft":null}"#)
 
     private static let saved = (200, #"""
     {"success":true,"draft":{"threadKey":"contact:c_1","body":"Half a reply, finished",

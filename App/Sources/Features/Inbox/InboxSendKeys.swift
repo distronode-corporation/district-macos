@@ -4,7 +4,7 @@ import Foundation
 import SwiftUI
 
 /// One message, as far as it decides what goes out and to whom.
-struct OutgoingMessage: Hashable {
+struct OutgoingMessage {
     let channel: String
     let to: String
     let body: String
@@ -15,144 +15,137 @@ struct OutgoingMessage: Hashable {
     /// A WhatsApp template's id, with the values it is sent with.
     var templateId: String?
     var variables: [String] = []
-}
 
-/// One composer's text, from the first word until it is sent or cleared: a thread's reply box, a
-/// template sheet, a new message. ⚠️ A CLASS FOR ITS IDENTITY: two windows on one conversation
-/// are two drafts.
-@MainActor
-final class SendDraft {
-    let conversation: String
+    /// ⛔ COMPARED AS BYTES, NEVER AS STRINGS: Swift calls a composed and a decomposed "é" equal,
+    /// and the service, which compares what it received, refuses the key for the second.
+    var bytes: [Data?] {
+        let fields = [channel, to, body, subject, senderId, templateId, String(mediaUrls.count)]
+        return (fields + mediaUrls + variables).map { $0.map { Data($0.utf8) } }
+    }
 
-    init(_ conversation: String) {
-        self.conversation = conversation
+    /// What a person typed of it.
+    var words: [Data?] {
+        [body, subject].map { $0.map { Data($0.utf8) } }
     }
 }
 
-/// The idempotency keys of Inbox sends whose answer never came.
+/// One press of Send, frozen: who was signed in, which draft, what it said, and its key.
+struct SendAttempt {
+    let session: Int
+    let draft: UUID
+    let message: OutgoingMessage
+    let key: String
+
+    /// True when `message` in `draft` is exactly what was sent.
+    func holds(_ message: OutgoingMessage?, in draft: UUID) -> Bool {
+        self.draft == draft && self.message.bytes == message?.bytes
+    }
+}
+
+/// The idempotency keys of the Inbox's sends.
 ///
 /// ⛔ A SEND COSTS MONEY AND REACHES A PERSON. When a message went out and its answer was lost,
 /// pressing Send again must not send a second one, so the same message goes with the same key
 /// and the service answers with the first.
 ///
-/// ⛔ THE SAME WORDS CAN ALSO BE A NEW MESSAGE, which an old key would swallow. So a key belongs
-/// to a ``SendDraft`` and ends with it: on a send that succeeded, when the box is emptied, and
-/// when a form opens again. ⛔ An answer ends its own key and its own draft, never those of
-/// another window on the same conversation.
+/// ⛔ A KEY IS FOUND THROUGH ITS DRAFT'S ID, NEVER THROUGH EQUAL WORDS. Each composer's text has
+/// an id of its own from the first word; it gets a new one when it was sent or emptied. Two
+/// windows with the same words are two messages.
 ///
-/// ⚠️ A REFUSAL KEEPS THE KEY. The service frees a key it refused, so the next try with it is
-/// sent as usual, and an earlier try of the same message may still be the one that went out.
+/// ⚠️ A KEY STAYS AFTER ITS SEND SUCCEEDED: a second window that restored the same draft still
+/// shows it, and its Send must get the first one's answer rather than send again.
 ///
-/// ⚠️ ON ``AppContainer`` AND NOT ON THE THREAD'S MODEL: opening another conversation drops that
-/// model while the unsent text stays in the saved draft, and the next screen takes the key over.
-///
-/// ⛔ AND ONLY FOR THE SIGNED-IN SESSION (``sessionEnded()``). The service knows a key by its
+/// ⛔ ONLY FOR THE SIGNED-IN SESSION (``sessionEnded()``). The service knows a key by its
 /// workspace, so the next person here would get the last one's answer for a reply of their own.
 @MainActor
 final class InboxSendKeys {
-    private struct Entry {
-        let key: String
-        /// The composer that sent it last; nil once its screen is gone.
-        weak var draft: SendDraft?
-        var inFlight = 0
+    private struct Key {
+        let value: String
         /// How often the service answered that it cannot tell whether this went out.
         var unconfirmed = 0
     }
 
-    private var entries: [String: [OutgoingMessage: Entry]] = [:]
-    private var session = 0
+    private var keys: [UUID: [[Data?]: Key]] = [:]
+    let saved = SavedReplies()
+    private(set) var session = 0
 
-    /// Run `request`, which sends `message`, with the key this message has.
+    /// Sending `message` from `draft`, with the key it has there or a new one.
+    func attempt(_ message: OutgoingMessage, from draft: UUID) -> SendAttempt {
+        let key = keys[draft]?[message.bytes] ?? Key(value: UUID().uuidString.lowercased())
+        keys[draft, default: [:]][message.bytes] = key
+        return SendAttempt(session: session, draft: draft, message: message, key: key.value)
+    }
+
+    /// Run `request`, which sends `attempt`, with its key.
     func send(
-        _ message: OutgoingMessage,
-        from draft: SendDraft,
+        _ attempt: SendAttempt,
         _ request: () async -> Result<SentMessage, ApiError>
     ) async -> Result<SentMessage, ApiError> {
-        let session = session
-        var entry = entries[draft.conversation]?[message] ?? Entry(key: UUID().uuidString.lowercased())
-        entry.draft = draft
-        entry.inFlight += 1
-        entries[draft.conversation, default: [:]][message] = entry
-
-        let outcome = await SendKeyTransport.$key.withValue(entry.key, operation: request)
-        guard session == self.session else {
+        let outcome = await SendKeyTransport.$key.withValue(attempt.key, operation: request)
+        guard attempt.session == session else {
             // ⛔ THE ANSWER BELONGS TO SOMEBODY WHO SIGNED OUT. A success would clear the draft
             // of whoever is signed in now.
             return .failure(.http(status: 401, message: nil))
         }
-        finish(message, key: entry.key, from: draft, outcome)
+        if case let .failure(error) = outcome, error.code == SendErrorCode.unconfirmed {
+            keys[attempt.draft]?[attempt.message.bytes]?.unconfirmed += 1
+        }
         return outcome
     }
 
-    private func finish(
-        _ message: OutgoingMessage,
-        key: String,
-        from draft: SendDraft,
-        _ outcome: Result<SentMessage, ApiError>
-    ) {
-        if var entry = entries[draft.conversation]?[message], entry.key == key {
-            entry.inFlight -= 1
-            switch outcome {
-            case .success:
-                entries[draft.conversation]?[message] = nil
-            case let .failure(error):
-                entry.unconfirmed += error.code == SendErrorCode.unconfirmed ? 1 : 0
-                entries[draft.conversation]?[message] = entry
-            }
-        }
-        if case .success = outcome {
-            draftEnded(draft)
-        }
+    /// True when the service has now said twice that it cannot tell whether `attempt` went out: once,
+    /// and again when it was sent to ask. It never sends with this key, so only a person can
+    /// decide to send it anyway.
+    func asksBeforeSending(_ attempt: SendAttempt, after error: ApiError) -> Bool {
+        guard error.code == SendErrorCode.unconfirmed else { return false }
+        return (keys[attempt.draft]?[attempt.message.bytes]?.unconfirmed ?? 0) > 1
     }
 
-    /// What is sent from `draft` next is a new message, whatever it says.
-    ///
-    /// ⚠️ A SEND STILL ON ITS WAY KEEPS ITS KEY, since its answer can yet be lost. A key whose
-    /// screen is gone ends too: `draft` is what took that screen's text over.
-    func draftEnded(_ draft: SendDraft) {
-        entries[draft.conversation] = entries[draft.conversation]?.filter { _, entry in
-            entry.inFlight > 0 || (entry.draft != nil && entry.draft !== draft)
-        }
+    /// A person confirmed that `attempt` is to be sent although it may have gone out already.
+    func startOver(_ attempt: SendAttempt) {
+        keys[attempt.draft]?[attempt.message.bytes] = nil
     }
 
-    /// True when the service has now said twice that it cannot tell whether `message` went out: once,
-    /// and again when the same message was sent to ask. It never sends with this key, so only a
-    /// person can decide to send it anyway.
-    func asksBeforeSending(
-        _ message: OutgoingMessage,
-        from draft: SendDraft,
-        after outcome: Result<SentMessage, ApiError>
-    ) -> Bool {
-        guard case let .failure(error) = outcome, error.code == SendErrorCode.unconfirmed else { return false }
-        return (entries[draft.conversation]?[message]?.unconfirmed ?? 0) > 1
-    }
-
-    /// A person confirmed that `message` is to be sent although it may have gone out already.
-    func startOver(_ message: OutgoingMessage, from draft: SendDraft) {
-        guard entries[draft.conversation]?[message]?.inFlight == 0 else { return }
-        entries[draft.conversation]?[message] = nil
+    /// The draft of a box whose words changed while `attempt` was sent: a new one, with the keys of
+    /// its other tries.
+    func draft(after attempt: SendAttempt) -> UUID {
+        let next = UUID()
+        keys[next] = keys[attempt.draft]
+        keys[next]?[attempt.message.bytes] = nil
+        return next
     }
 
     /// Nobody is signed in any more, or somebody else is about to be.
     func sessionEnded() {
         session += 1
-        entries = [:]
+        keys = [:]
+        saved.forget()
     }
 }
 
-/// A thread's two drafts, their keys, and the message each asks about before it is sent again.
+/// A thread's two drafts, and the send each asks about before it is made again.
 struct ComposerSends {
     let keys: InboxSendKeys
-    let reply: SendDraft
-    let template: SendDraft
-    var replyQuestion: OutgoingMessage?
-    var templateQuestion: OutgoingMessage?
+    let conversation: String
+    /// The session this screen was opened in.
+    let session: Int
+    var reply = UUID()
+    var template = UUID()
+    /// The saved reply this composer wrote or restored; empty when it has none.
+    var saved: Set<DraftMark> = []
+    var replyQuestion: SendAttempt?
+    var templateQuestion: SendAttempt?
 
     @MainActor
     init(keys: InboxSendKeys, target: ThreadTarget) {
         self.keys = keys
-        reply = SendDraft("\(target.workspaceId)\n\(target.threadKey)")
-        template = SendDraft(reply.conversation + "\ntemplate")
+        conversation = "\(target.workspaceId)\n\(target.threadKey)"
+        session = keys.session
+    }
+
+    /// False once the person this screen was opened for has signed out.
+    @MainActor var isCurrent: Bool {
+        session == keys.session
     }
 }
 
@@ -181,21 +174,21 @@ extension FailureText {
 }
 
 extension View {
-    /// Asks before `message` is sent although it may have gone out already.
+    /// Asks before `attempt` is made again although it may have gone out already.
     ///
-    /// ⚠️ THE MESSAGE IS HANDED TO `send`, because the dismissal clears the question first.
+    /// ⚠️ THE ATTEMPT IS HANDED TO `send`, because the dismissal clears the question first.
     func resendQuestion(
-        _ message: OutgoingMessage?,
+        _ attempt: SendAttempt?,
         onDismiss: @escaping @MainActor () -> Void,
-        send: @escaping @MainActor (OutgoingMessage) -> Void
+        send: @escaping @MainActor (SendAttempt) -> Void
     ) -> some View {
         confirmationDialog(
             InboxCopy.sendUnconfirmed,
-            isPresented: .dialog(message != nil, onDismiss: onDismiss),
+            isPresented: .dialog(attempt != nil, onDismiss: onDismiss),
             titleVisibility: .visible,
-            presenting: message
-        ) { message in
-            Button(InboxCopy.sendAgain) { send(message) }
+            presenting: attempt
+        ) { attempt in
+            Button(InboxCopy.sendAgain) { send(attempt) }
             Button(InboxCopy.cancel, role: .cancel) {}
         }
     }

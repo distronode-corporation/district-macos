@@ -113,10 +113,28 @@ final class ComposeModel {
 
     private let inbox: InboxRepository
     private let sendKeys: InboxSendKeys
-    private let sendDraft: SendDraft
+    private var draft = UUID()
 
-    /// The message to ask about before it is sent although it may have gone out already.
-    private(set) var resendQuestion: OutgoingMessage?
+    /// The first message, and an email's subject.
+    ///
+    /// ⛔ HERE AND NOT ON THE SHEET, because closing the sheet to look at the conversation must
+    /// keep them, with the key of a send whose answer was lost. Emptied, the next words are a new
+    /// message.
+    var messageText = "" {
+        didSet {
+            if isBlank(messageText) {
+                draft = UUID()
+            }
+            closeChangedQuestion()
+        }
+    }
+
+    var subject = "" {
+        didSet { closeChangedQuestion() }
+    }
+
+    /// The send to ask about before it is made again although it may have gone out already.
+    private(set) var resendQuestion: SendAttempt?
     private let contactsRepository: ContactsRepository
     private let role: WorkspaceRole?
 
@@ -129,7 +147,6 @@ final class ComposeModel {
         canSend = WorkspaceRole.allowsMutation(role)
         inbox = container.inbox
         sendKeys = container.inboxSendKeys
-        sendDraft = SendDraft("\(workspaceId)\ncompose")
         contactsRepository = container.contacts
     }
 
@@ -151,14 +168,12 @@ final class ComposeModel {
     /// were the whole CRM.
     private(set) var contacts: [Contact] = []
 
-    /// Open the form: clear the last attempt, then read the first window of contacts.
+    /// Open the form: blank unless a message is waiting in it, then read the first window of
+    /// contacts.
     ///
-    /// ⛔ THE RESET IS HERE RATHER THAN IN THE SHEET'S OWN `@State`, BECAUSE THE MODEL
-    /// OUTLIVES THE SHEET. It is held at the inbox screen's scope so a presentation
-    /// cannot rebuild it mid-flight, which means a cancelled compose would otherwise
-    /// leave its recipient, its channel choice and its failure sentence sitting in a
-    /// form the operator reopened expecting a blank one. The typed MESSAGE lives on the
-    /// sheet and goes with it, which is the same split ``DeskComposeSheet`` uses.
+    /// ⛔ THE RESET IS HERE BECAUSE THE MODEL OUTLIVES THE SHEET. It is held at the inbox screen's
+    /// scope so a presentation cannot rebuild it mid-flight. ⚠️ A MESSAGE STAYS UNTIL IT WAS SENT
+    /// OR ITS BOX EMPTIED (``messageText``), with its recipient and what its last send said.
     ///
     /// ⚠️ THE CONTACT WINDOW IS RE-READ ON EVERY OPEN RATHER THAN CACHED. It is one
     /// indexed page and a contact added since the last open, by this operator, on
@@ -170,12 +185,10 @@ final class ComposeModel {
     /// because a suggestion list could not load would be strictly worse than
     /// composing without suggestions.
     func prepare() async {
-        query = ""
-        recipient = nil
-        selectedChannel = 0
-        sendState = .idle
-        sendKeys.draftEnded(sendDraft)
-        resendQuestion = nil
+        if isBlank(messageText) {
+            startNewMessage()
+            sendState = .idle
+        }
         contactsState = .loading
         let pager = contactsRepository.pager(workspaceId: workspaceId)
         switch await pager.loadNext(limit: Self.contactWindow) {
@@ -251,110 +264,6 @@ final class ComposeModel {
     }
 }
 
-/// The channel choice, and the one place in this client where a channel is DERIVED
-/// from the shape of an address.
-///
-/// ⛔ THIS IS THE EXCEPTION ``ReplyTarget`` EXISTS TO FORBID EVERYWHERE ELSE, AND IT
-/// IS CORRECT HERE FOR ONE REASON: THERE IS NO SERVER ANSWER TO CARRY. Every other
-/// producer of a ``ReplyTarget`` reads `canSms`/`canEmail` off a row the server
-/// computed, ``ConversationSummary/replyTargets`` from `conversations`,
-/// ``ResolvedThread/replyTarget`` from `messages/{id}`, because a thread that exists
-/// has a server-decided answer about how it can be reached. An address the operator
-/// has just typed has NO THREAD, no `Contact` row of its own necessarily, and
-/// therefore no such answer: there is nothing to ask and nothing to carry. The
-/// alternative is not "ask the server", it is "refuse to let anyone start a
-/// conversation", which is the gap this sheet closes.
-///
-/// ⛔ SO THE DERIVATION IS CONFINED TO ``ComposeRecipient/typed(_:)`` AND MUST STAY
-/// THERE. A picked contact takes its choices from the CRM's own columns
-/// (``Contact/phoneNumber``, ``Contact/email``) rather than from an `@` test, because
-/// for that recipient a stored answer DOES exist and a derivation beside it would be a
-/// second, disagreeing decision about the same value. ⛔ And nothing here may be
-/// copied into the thread screen, the search path or the notification path: all three
-/// have a server answer, and ignoring it produces a known bug (a reply box deciding
-/// that a customer who had only ever emailed cannot be texted).
-///
-/// ⚠️ THE SERVER'S OWN FALLBACK IS THE SAME TEST, WHICH IS WHY IT IS THE RIGHT ONE.
-/// `messages/{id}` picks the reply channel from the stored `type` first and falls back
-/// to email when the counterpart is an email address and SMS otherwise, and the
-/// server's address normaliser decides that on an `@`. Matching it means a typed address and
-/// the thread it creates agree about the channel from the first message onwards.
-extension ComposeModel {
-    /// Every channel the armed recipient can be reached on, best first.
-    ///
-    /// ⛔ ORDERED SMS-FIRST FOR A CONTACT WITH BOTH, WHICH IS THE OPPOSITE ORDERING
-    /// PROBLEM FROM A REPLY AND THEREFORE A DIFFERENT ANSWER. `replyTargets` prefers
-    /// the channel the customer has already used, because answering an email by text
-    /// is a surprise; here there is no history to follow, and the ordering falls back
-    /// to the same SMS-first default `replyTargets` uses when `channels` is empty.
-    /// ⚠️ Both choices are drawn, so nothing is hidden behind the default.
-    ///
-    /// ⚠️ A CONTACT WITH NEITHER ADDRESS PRODUCES AN EMPTY LIST AND CANNOT BE SENT TO.
-    /// The CRM is email-first and admits phone-less rows, so a row with no email and no
-    /// number is legal; ``canSendNow`` refuses rather than the sheet offering a Send
-    /// whose request has no `to`.
-    var channelChoices: [ReplyTarget] {
-        // ⚠️ UNWRAPPED FIRST RATHER THAN SWITCHED OVER THE OPTIONAL. Matching an enum's
-        // cases directly against an `Optional` of it works for simple cases and reads
-        // ambiguously with associated values; one `guard` costs a line and cannot be
-        // misread.
-        guard let recipient else { return [] }
-        switch recipient {
-        case let .contact(contact):
-            return Self.choices(for: contact)
-        case let .typed(address):
-            return [ReplyTarget(to: address, channel: Self.derivedChannel(of: address))]
-        }
-    }
-
-    /// The pair the send will use.
-    var target: ReplyTarget? {
-        let choices = channelChoices
-        guard choices.indices.contains(selectedChannel) else { return nil }
-        return choices[selectedChannel]
-    }
-
-    /// True when the outgoing channel is email, and therefore needs a subject.
-    ///
-    /// ⛔ THE SAME RULE THE THREAD COMPOSER ENFORCES, AND FOR THE SAME REASON:
-    /// `messages/send` substitutes "Message from District" for an absent or blank
-    /// subject and DELIVERS, so this is the last place a missing one can be caught. A
-    /// first email to a customer titled with our own literal is worse here than in a
-    /// reply, because it is the first thing they ever see from this workspace.
-    var requiresSubject: Bool {
-        target?.channel == MessageChannel.email
-    }
-
-    /// ⚠️ A CONTACT'S STORED COLUMNS, NEVER AN `@` TEST. See the ⛔ on this extension:
-    /// for a contact a stored answer exists, so deriving one beside it would be a
-    /// second decision about the same value.
-    /// ⚠️ Blank is treated as absent, because both columns are free text on a row an
-    /// operator can edit and a whitespace-only cell is not an address.
-    private static func choices(for contact: Contact) -> [ReplyTarget] {
-        var choices: [ReplyTarget] = []
-        if let phone = usable(contact.phoneNumber) {
-            choices.append(ReplyTarget(to: phone, channel: MessageChannel.sms))
-        }
-        if let email = usable(contact.email) {
-            choices.append(ReplyTarget(to: email, channel: MessageChannel.email))
-        }
-        return choices
-    }
-
-    private static func usable(_ value: String?) -> String? {
-        guard let value, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return value
-    }
-
-    /// ⛔ AN `@` AND NOTHING ELSE, MATCHING THE SERVER ADDRESS NORMALISER'S OWN TEST. A
-    /// richer guess (digit counting, a regex) would disagree with the server about
-    /// exactly the inputs that are hard, and the server is the side that has to deliver
-    /// the message.
-    private static func derivedChannel(of address: String) -> String {
-        address.contains("@") ? MessageChannel.email : MessageChannel.sms
-    }
-}
-
 /// Sending the first message, and finding the thread it created.
 extension ComposeModel {
     /// Whether Send may be offered at all.
@@ -368,12 +277,12 @@ extension ComposeModel {
     /// `messages/send` guards on `!body` before it looks at anything else. And an email
     /// with no subject is refused for the reason ``requiresSubject`` gives: the server
     /// would accept it and substitute a literal, so nothing downstream can catch it.
-    func canSendNow(body: String, subject: String) -> Bool {
+    var canSendNow: Bool {
         guard canSend, target != nil else { return false }
         if case .sending = sendState {
             return false
         }
-        guard !isBlank(body) else { return false }
+        guard !isBlank(messageText) else { return false }
         guard requiresSubject else { return true }
         return !isBlank(subject)
     }
@@ -398,42 +307,63 @@ extension ComposeModel {
     /// - Returns: true when the message went out, whether or not a thread could be
     ///   resolved. ⚠️ The caller dismisses on true and reads ``landing`` for the route;
     ///   false is a real failure and the sheet stays up holding what was typed.
-    func send(body: String, subject: String) async -> Bool {
-        guard canSendNow(body: body, subject: subject), let target else { return false }
+    ///
+    /// ⛔ `asked` AS IN ``ThreadModel/send(again:)``.
+    func send(again asked: SendAttempt? = nil) async -> Bool {
+        guard canSendNow, let target, let message = outgoingMessage else { return false }
+        if let asked {
+            resendQuestion = nil
+            guard asked.holds(message, in: draft) else { return false }
+            sendKeys.startOver(asked)
+        }
+        let attempt = sendKeys.attempt(message, from: draft)
         sendState = .sending
-
-        // ⚠️ NEVER A BLANK STRING. `messages/send` reads
-        // `(typeof subject === "string" && subject.trim()) || "Message from District"`,
-        // so an empty subject and an absent one are the SAME thing to it, sending
-        // `""` would look like a fix and be none.
-        let subject = requiresSubject && !isBlank(subject) ? subject : nil
-        // ⛔ WITH THIS MESSAGE'S KEY, so Send pressed again after a lost answer is the same
-        // message. See ``InboxSendKeys``.
-        let message = OutgoingMessage(channel: target.channel, to: target.to, body: body, subject: subject)
-        let outcome = await sendKeys.send(message, from: sendDraft) {
-            await inbox.send(workspaceId: workspaceId, target: target, body: body, subject: subject)
+        let outcome = await sendKeys.send(attempt) {
+            await inbox.send(workspaceId: workspaceId, target: target, body: message.body, subject: message.subject)
         }
         switch outcome {
-        case let .success(message):
-            sendState = await .sent(resolve(message.id))
+        case let .success(sent):
+            sendState = await .sent(resolve(sent.id))
+            if attempt.holds(outgoingMessage, in: draft) {
+                startNewMessage()
+            }
             return true
         case let .failure(error):
             // ⚠️ THE SERVER'S REFUSALS REACH THE OPERATOR VERBATIM, an unverified
             // sender, an exhausted A2P registration, the per-workspace cap. Each needs
             // a different action from them, and "could not send" throws all of it away.
             sendState = .failed(FailureText.fromSend(error))
-            if sendKeys.asksBeforeSending(message, from: sendDraft, after: outcome) {
-                resendQuestion = message
+            if sendKeys.asksBeforeSending(attempt, after: error), attempt.holds(outgoingMessage, in: draft) {
+                resendQuestion = attempt
             }
             return false
         }
     }
 
-    /// The operator looked and wants `message` sent although it may have gone out: a new send.
-    func sendAnyway(_ message: OutgoingMessage, body: String, subject: String) async -> Bool {
-        resendQuestion = nil
-        sendKeys.startOver(message, from: sendDraft)
-        return await send(body: body, subject: subject)
+    /// What Send would send now.
+    ///
+    /// ⚠️ NEVER A BLANK SUBJECT. `messages/send` reads
+    /// `(typeof subject === "string" && subject.trim()) || "Message from District"`,
+    /// so an empty subject and an absent one are the SAME thing to it, sending
+    /// `""` would look like a fix and be none.
+    private var outgoingMessage: OutgoingMessage? {
+        target.map { target in
+            let subject = requiresSubject && !isBlank(subject) ? subject : nil
+            return OutgoingMessage(channel: target.channel, to: target.to, body: messageText, subject: subject)
+        }
+    }
+
+    private func startNewMessage() {
+        messageText = ""
+        subject = ""
+        clearRecipient()
+        query = ""
+    }
+
+    private func closeChangedQuestion() {
+        if let asked = resendQuestion, !asked.holds(outgoingMessage, in: draft) {
+            resendQuestion = nil
+        }
     }
 
     func dismissResendQuestion() {
@@ -444,7 +374,7 @@ extension ComposeModel {
     ///
     /// ⚠️ nil BOTH BEFORE A SEND AND AFTER ONE WHOSE RESOLVE FAILED, and the caller
     /// must not try to tell those apart from here: it dismisses on
-    /// ``send(body:subject:)``'s own answer and reads this only to decide whether there
+    /// ``send(again:)``'s own answer and reads this only to decide whether there
     /// is a thread to push.
     var landing: Route? {
         guard case let .sent(route) = sendState else { return nil }
@@ -461,7 +391,7 @@ extension ComposeModel {
     /// draft under something nothing can restore and open a thread beside the one the
     /// message is actually in.
     ///
-    /// ⚠️ nil IS SURVIVABLE AND IS NOT REPORTED AS AN ERROR. See ``send(body:subject:)``.
+    /// ⚠️ nil IS SURVIVABLE AND IS NOT REPORTED AS AN ERROR. See ``send(again:)``.
     private func resolve(_ messageId: String) async -> Route? {
         guard case let .success(resolved) = await inbox.messageThread(
             workspaceId: workspaceId,
