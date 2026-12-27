@@ -14,7 +14,7 @@ final class DeskReplyKeyTests: XCTestCase {
         let transport = SettingsTransport(responses: [
             (500, "{}"),
             (500, "{}"),
-            (200, Self.replayed),
+            (200, Self.replayedReply(status: "waiting")),
             (500, "{}"),
             (500, "{}"),
         ])
@@ -32,7 +32,11 @@ final class DeskReplyKeyTests: XCTestCase {
     }
 
     func testTheSameWordsKeepTheirKeyAfterALostAnswer() async throws {
-        let transport = SettingsTransport(responses: [(500, "{}"), (200, Self.replayed), (500, "{}")])
+        let transport = SettingsTransport(responses: [
+            (500, "{}"),
+            (200, Self.replayedReply(status: "waiting")),
+            (500, "{}"),
+        ])
         let model = Self.model(transport)
 
         model.editDraft("On it.")
@@ -47,6 +51,32 @@ final class DeskReplyKeyTests: XCTestCase {
         let keys = try DeskRequestKeys.sent(transport)
         XCTAssertEqual(keys.count, 2)
         XCTAssertEqual(Set(keys).count, 1)
+    }
+
+    /// ⛔ NEITHER ANSWER NAMES A SAVED REPLY, so the words stay in the box and the next try is the
+    /// same reply: the first one can still fail to be saved.
+    func testAnAnswerThatNamesNoReplyKeepsTheWordsAndTheKey() async throws {
+        for answer in [(200, Self.unnamed), (409, Self.stillOpening)] {
+            // A bare repeat is followed by a read of the thread, a refusal is not.
+            let reads = answer.0 == 200 ? [(200, Self.thread(status: "open"))] : []
+            let transport = SettingsTransport(
+                responses: [(200, Self.thread(status: "open")), answer] + reads + [(500, "{}")]
+            )
+            let model = Self.model(transport)
+            await model.load()
+
+            model.editDraft("On it.")
+            await model.sendReply()
+
+            XCTAssertEqual(model.draft, "On it.")
+            XCTAssertEqual(model.notice, "This request is still being opened. Please try again in a moment.")
+            XCTAssertEqual(model.ticket?.status, "open", "the thread stays on screen")
+
+            await model.sendReply()
+            let keys = try DeskRequestKeys.sent(transport)
+            XCTAssertEqual(keys.count, 2)
+            XCTAssertEqual(Set(keys).count, 1)
+        }
     }
 
     func testChangedWordsGetANewKey() async throws {
@@ -82,9 +112,9 @@ final class DeskReplyKeyTests: XCTestCase {
     /// ⚠️ "OK" TWICE IS TWO REPLIES. A key kept past a success would drop the second.
     func testTheSameWordsAfterASuccessAreANewReply() async throws {
         let transport = SettingsTransport(responses: [
-            (200, Self.replayed),
+            (200, Self.replayedReply(status: "waiting")),
             (500, "{}"),
-            (200, Self.replayed),
+            (200, Self.replayedReply(status: "waiting")),
             (500, "{}"),
         ])
         let model = Self.model(transport)
@@ -153,7 +183,13 @@ final class DeskReplyKeyTests: XCTestCase {
     }
 
     /// The service's answer to a key it has seen, when it has no reply to show.
-    private static let replayed = #"{"success":true,"deduplicated":true}"#
+    private static let unnamed = #"{"success":true,"deduplicated":true}"#
+
+    /// The service's refusal while the first try is still being saved.
+    static let stillOpening = #"""
+    {"success":false,"code":"ticket_opening",
+     "error":"This request is still being opened. Please try again in a moment."}
+    """#
 
     private static let message = #"""
     {"id":"msg_1","authorType":"team","body":"On it.","createdAt":"2026-09-06T09:45:00.000Z"}

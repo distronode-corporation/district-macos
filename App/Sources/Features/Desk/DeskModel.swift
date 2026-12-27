@@ -302,18 +302,18 @@ final class DeskModel {
         )
         sending = nil
         switch result {
-        case let .success(creation):
+        case .success(.created):
             createKey.succeeded(fields)
-            // ⚠️ A DEDUPLICATED CREATE IS A SUCCESS AND SAYS SO. The key already
-            // produced a ticket, which is what the key is for; reporting it as a
-            // failure would make a retried submit look broken and invite a third.
-            if case .deduplicated = creation {
-                notice = DeskCopy.createDeduplicated
-            } else {
-                notice = DeskCopy.createSucceeded
-            }
+            notice = DeskCopy.createSucceeded
             await reloadQueue()
             return true
+        case .success(.deduplicated):
+            // ⛔ NOT KNOWN YET, SO NOT A SUCCESS. The answer names no ticket: it says that a
+            // submit with this key arrived, and that one can still fail to be saved. The form
+            // keeps its words and its key, and the queue is read in case the ticket is there.
+            composeFailure = DeskWrite.stillSaving
+            await reloadQueue()
+            return false
         case let .failure(error):
             composeFailure = FailureText.from(error).message
             return false
