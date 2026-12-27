@@ -4384,6 +4384,15 @@ screen = "inbox.thread"
 state = "reviewed"
 id = { swift = "InboxCopy.send" }
 
+[inbox.send_in_progress]
+en = "This message is still being sent. Check the conversation in a moment."
+fr = "Ce message est toujours en cours d'envoi. Vérifiez la conversation dans un instant."
+ctx = "body"
+screen = "inbox"
+state = "reviewed"
+id = { swift = "InboxCopy.sendInProgress" }
+note = "The first try of this message has not been answered yet. The website's sentence for `message_send_in_progress`, word for word; here until DistrictCore's error catalog has the code."
+
 [inbox.send_on]
 en = "Send on"
 fr = "Envoyer par"
@@ -4391,6 +4400,15 @@ ctx = "label"
 screen = "inbox.thread"
 state = "reviewed"
 id = { swift = "InboxCopy.sendOn" }
+
+[inbox.send_unconfirmed]
+en = "This message may already have been sent. Check the conversation before you send it again."
+fr = "Ce message a peut-être déjà été envoyé. Vérifiez la conversation avant de l'envoyer de nouveau."
+ctx = "body"
+screen = "inbox"
+state = "reviewed"
+id = { swift = "InboxCopy.sendUnconfirmed" }
+note = "The service cannot tell whether the message went out. Also the question before it is sent anyway, over Send and Cancel. The website's sentence for `message_send_unconfirmed`, word for word; here until DistrictCore's error catalog has the code."
 
 [inbox.sending]
 en = "Sending…"

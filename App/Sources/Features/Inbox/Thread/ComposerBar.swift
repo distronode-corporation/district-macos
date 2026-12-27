@@ -439,5 +439,8 @@ struct ComposerBar: View {
         // live workspace. Do not remove it: the `precondition` keys on the
         // identifier, so an unnamed control is an unprotected one.
         .accessibilityIdentifier(A11yID.Inbox.send)
+        .resendQuestion(model.sends.replyQuestion, onDismiss: { model.sends.replyQuestion = nil }, send: { message in
+            Task { await model.sendAnyway(message) }
+        })
     }
 }

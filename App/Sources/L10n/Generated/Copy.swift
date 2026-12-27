@@ -1707,8 +1707,14 @@ extension InboxCopy {
     /// `inbox.send`
     internal static var send: String { AppL10n.copyLocale == .frCA ? "Envoyer" : "Send" }
 
+    /// `inbox.send_in_progress`
+    internal static var sendInProgress: String { AppL10n.copyLocale == .frCA ? "Ce message est toujours en cours d'envoi. Vérifiez la conversation dans un instant." : "This message is still being sent. Check the conversation in a moment." }
+
     /// `inbox.send_on`
     internal static var sendOn: String { AppL10n.copyLocale == .frCA ? "Envoyer par" : "Send on" }
+
+    /// `inbox.send_unconfirmed`
+    internal static var sendUnconfirmed: String { AppL10n.copyLocale == .frCA ? "Ce message a peut-être déjà été envoyé. Vérifiez la conversation avant de l'envoyer de nouveau." : "This message may already have been sent. Check the conversation before you send it again." }
 
     /// `inbox.sending`
     internal static var sending: String { AppL10n.copyLocale == .frCA ? "Envoi en cours…" : "Sending…" }

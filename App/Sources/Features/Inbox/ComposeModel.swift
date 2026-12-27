@@ -113,6 +113,10 @@ final class ComposeModel {
 
     private let inbox: InboxRepository
     private let sendKeys: InboxSendKeys
+    private let sendDraft: SendDraft
+
+    /// The message to ask about before it is sent although it may have gone out already.
+    private(set) var resendQuestion: OutgoingMessage?
     private let contactsRepository: ContactsRepository
     private let role: WorkspaceRole?
 
@@ -125,6 +129,7 @@ final class ComposeModel {
         canSend = WorkspaceRole.allowsMutation(role)
         inbox = container.inbox
         sendKeys = container.inboxSendKeys
+        sendDraft = SendDraft("\(workspaceId)\ncompose")
         contactsRepository = container.contacts
     }
 
@@ -170,6 +175,7 @@ final class ComposeModel {
         selectedChannel = 0
         sendState = .idle
         sendKeys.draftEnded(sendDraft)
+        resendQuestion = nil
         contactsState = .loading
         let pager = contactsRepository.pager(workspaceId: workspaceId)
         switch await pager.loadNext(limit: Self.contactWindow) {
@@ -404,7 +410,7 @@ extension ComposeModel {
         // ⛔ WITH THIS MESSAGE'S KEY, so Send pressed again after a lost answer is the same
         // message. See ``InboxSendKeys``.
         let message = OutgoingMessage(channel: target.channel, to: target.to, body: body, subject: subject)
-        let outcome = await sendKeys.send(message, draft: sendDraft) {
+        let outcome = await sendKeys.send(message, from: sendDraft) {
             await inbox.send(workspaceId: workspaceId, target: target, body: body, subject: subject)
         }
         switch outcome {
@@ -415,9 +421,23 @@ extension ComposeModel {
             // ⚠️ THE SERVER'S REFUSALS REACH THE OPERATOR VERBATIM, an unverified
             // sender, an exhausted A2P registration, the per-workspace cap. Each needs
             // a different action from them, and "could not send" throws all of it away.
-            sendState = .failed(FailureText.from(error))
+            sendState = .failed(FailureText.fromSend(error))
+            if sendKeys.asksBeforeSending(message, from: sendDraft, after: outcome) {
+                resendQuestion = message
+            }
             return false
         }
+    }
+
+    /// The operator looked and wants `message` sent although it may have gone out: a new send.
+    func sendAnyway(_ message: OutgoingMessage, body: String, subject: String) async -> Bool {
+        resendQuestion = nil
+        sendKeys.startOver(message, from: sendDraft)
+        return await send(body: body, subject: subject)
+    }
+
+    func dismissResendQuestion() {
+        resendQuestion = nil
     }
 
     /// Where the send landed, once it has.
@@ -464,11 +484,6 @@ extension ComposeModel {
             // neutral noun rather than asserting a name nobody supplied.
             title: nil
         )
-    }
-
-    /// This form, to ``InboxSendKeys``.
-    private var sendDraft: String {
-        "\(workspaceId)\ncompose"
     }
 
     private func isBlank(_ text: String) -> Bool {

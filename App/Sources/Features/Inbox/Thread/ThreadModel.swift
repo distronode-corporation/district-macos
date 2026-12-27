@@ -117,7 +117,7 @@ final class ThreadModel {
     /// struct, so the only thing a write can move is which target is selected, the
     /// thread cannot be re-pointed at another conversation by mistake.
     let inbox: InboxRepository
-    let sendKeys: InboxSendKeys
+    var sends: ComposerSends
     var target: ThreadTarget
 
     /// The pending debounced save. Cancelled and replaced on every edit.
@@ -190,12 +190,13 @@ final class ThreadModel {
         sendKeys: InboxSendKeys = InboxSendKeys()
     ) {
         self.inbox = inbox
-        self.sendKeys = sendKeys
-        target = ThreadTarget(
+        let target = ThreadTarget(
             workspaceId: workspaceId,
             threadKey: threadKey,
             replyTargets: replyTargets
         )
+        self.target = target
+        sends = ComposerSends(keys: sendKeys, target: target)
         // ⚠️ ONLY THE ROLE IS SETTLED HERE. ``canReply`` and ``canAttach`` are
         // derived from `target`, because a channel switch has to move both and a
         // stored copy would keep the Attach control drawn on an email reply.
@@ -351,8 +352,9 @@ final class ThreadModel {
             // have landed, and a second attempt is a second charge.
             guard var latest = current else { return }
             latest.sending = false
-            latest.sendFailure = FailureText.from(error)
+            latest.sendFailure = FailureText.fromSend(error)
             setContent(latest)
+            await showWhatMayHaveGoneOut(error)
             await noteWindowRefusal(error, for: recipient)
             noteMetaWindowRefusal(error, for: recipient)
         }

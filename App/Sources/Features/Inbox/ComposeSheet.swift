@@ -321,6 +321,9 @@ struct ComposeSheet: View {
             .disabled(!model.canSendNow(body: messageText, subject: subject))
             .keyboardShortcut(.districtSubmit)
             .macSheetDefaultButton()
+            .resendQuestion(model.resendQuestion, onDismiss: { model.dismissResendQuestion() }, send: { message in
+                Task { await finish(model.sendAnyway(message, body: messageText, subject: subject)) }
+            })
     }
 
     /// ⛔ THE SHEET CLOSES ON A SENT MESSAGE EVEN WHEN THE THREAD COULD NOT BE RESOLVED,
@@ -329,7 +332,11 @@ struct ComposeSheet: View {
     /// duplicate for the customer. The caller refreshes the list instead; the new
     /// thread is at the top of it.
     private func submit() async {
-        guard await model.send(body: messageText, subject: subject) else { return }
+        await finish(model.send(body: messageText, subject: subject))
+    }
+
+    private func finish(_ sent: Bool) {
+        guard sent else { return }
         onSent(model.landing)
         dismiss()
     }

@@ -143,7 +143,7 @@ extension ThreadModel {
         let workspaceId = target.workspaceId
         if let senderId = openWindowSender(for: recipient) {
             let message = OutgoingMessage(channel: recipient.channel, to: recipient.to, body: body, senderId: senderId)
-            return await sendKeys.send(message, draft: sendDraft) {
+            return await send(message) {
                 await inbox.sendWhatsApp(workspaceId: workspaceId, to: recipient.to, body: body, senderId: senderId)
             }
         }
@@ -155,7 +155,7 @@ extension ThreadModel {
             subject: subject,
             mediaUrls: media
         )
-        return await sendKeys.send(message, draft: sendDraft) {
+        return await send(message) {
             await inbox.send(
                 workspaceId: workspaceId,
                 target: recipient,
@@ -166,19 +166,40 @@ extension ThreadModel {
         }
     }
 
+    private func send(
+        _ message: OutgoingMessage,
+        _ request: () async -> Result<SentMessage, ApiError>
+    ) async -> Result<SentMessage, ApiError> {
+        let outcome = await sends.keys.send(message, from: sends.reply, request)
+        if sends.keys.asksBeforeSending(message, from: sends.reply, after: outcome) {
+            sends.replyQuestion = message
+        }
+        return outcome
+    }
+
+    /// The operator looked and wants `message` sent although it may have gone out: a new send.
+    func sendAnyway(_ message: OutgoingMessage) async {
+        sends.replyQuestion = nil
+        sends.keys.startOver(message, from: sends.reply)
+        await send()
+    }
+
     /// The composer was emptied, so the next words in it are a new message.
     func endSendIfBlank(_ text: String) {
         guard Self.isBlank(text) else { return }
-        sendKeys.draftEnded(sendDraft)
+        sends.keys.draftEnded(sends.reply)
     }
 
-    /// This thread's composer and its template sheet, to ``InboxSendKeys``.
-    private var sendDraft: String {
-        "\(target.workspaceId)\n\(target.threadKey)"
-    }
-
-    private var templateDraft: String {
-        sendDraft + "\ntemplate"
+    /// Bring the conversation up to date after an answer that asks the operator to look at it.
+    ///
+    /// ⚠️ QUIETLY, unlike ``load()``: the text, the sentence and the older pages stay, and a
+    /// failed read changes nothing.
+    func showWhatMayHaveGoneOut(_ error: ApiError) async {
+        guard SendErrorCode.mayHaveGoneOut(error), let selector = target.selector,
+              case let .success(page) = await inbox.timeline(workspaceId: target.workspaceId, selector: selector),
+              var latest = current else { return }
+        latest.events = Self.merge(held: page.events, older: latest.events)
+        setContent(latest)
     }
 
     /// The open window's sender when `recipient` is the WhatsApp reply it was read for.
@@ -196,7 +217,7 @@ extension ThreadModel {
     func loadWhatsAppTemplates() async {
         guard case let .closed(_, senderId) = whatsApp.window else { return }
         whatsApp.templateFailure = nil
-        sendKeys.draftEnded(templateDraft)
+        sends.keys.draftEnded(sends.template)
         whatsApp.templates = .loading
         switch await inbox.whatsAppTemplates(workspaceId: target.workspaceId, senderId: senderId) {
         case let .success(templates):
@@ -238,7 +259,7 @@ extension ThreadModel {
             templateId: template.id,
             variables: values
         )
-        let outcome = await sendKeys.send(message, draft: templateDraft) {
+        let outcome = await sends.keys.send(message, from: sends.template) {
             await inbox.sendWhatsAppTemplate(
                 workspaceId: workspaceId,
                 to: to,
@@ -256,9 +277,24 @@ extension ThreadModel {
             await refreshWhatsAppWindow()
             return true
         case let .failure(error):
-            whatsApp.templateFailure = FailureText.from(error)
+            whatsApp.templateFailure = FailureText.fromSend(error)
+            await showWhatMayHaveGoneOut(error)
+            if sends.keys.asksBeforeSending(message, from: sends.template, after: outcome) {
+                sends.templateQuestion = message
+            }
             return false
         }
+    }
+
+    /// ``sendAnyway(_:)`` for a template.
+    func sendWhatsAppTemplateAnyway(
+        _ message: OutgoingMessage,
+        _ template: WhatsAppTemplate,
+        variables: [String]
+    ) async -> Bool {
+        sends.templateQuestion = nil
+        sends.keys.startOver(message, from: sends.template)
+        return await sendWhatsAppTemplate(template, variables: variables)
     }
 
     /// True when the send route would accept this template from `senderId`.
