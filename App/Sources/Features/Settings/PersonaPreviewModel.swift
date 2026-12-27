@@ -106,7 +106,8 @@ final class PersonaPreviewModel: RoomAudio {
     private var engine: (any PersonaPreviewEngine)?
     private var pump: Task<Void, Never>?
 
-    /// Which start is the current one, for ``isStarting(_:)``.
+    /// Which start is the current one. ⛔ A TEARDOWN MOVES IT ON FIRST, so a start that is still
+    /// waiting for something finds that it is over. See ``isStarting(_:)`` and ``holds(_:start:)``.
     private var starts = 0
 
     /// - Parameter makeEngine: built per session, taking the room's passphrase. ⛔ The
@@ -187,7 +188,7 @@ final class PersonaPreviewModel: RoomAudio {
         guard isStarting(start) else { return }
         switch minted {
         case let .success(credential):
-            await connect(with: credential)
+            await connect(with: credential, start: start)
         case let .failure(error):
             phase = .failed
             failure = FailureText.from(error)
@@ -206,7 +207,12 @@ final class PersonaPreviewModel: RoomAudio {
         start == starts && phase == .minting
     }
 
-    private func connect(with credential: PersonaPreviewTokenResponse) async {
+    /// ⚠️ FALSE ONCE THE SESSION `engine` WAS BUILT FOR IS OVER.
+    private func holds(_ engine: any PersonaPreviewEngine, start: Int) -> Bool {
+        start == starts && self.engine === engine
+    }
+
+    private func connect(with credential: PersonaPreviewTokenResponse, start: Int) async {
         phase = .connecting
         // ⛔ A BLANK KEY IS NOT "no encryption" AND MUST NOT BE FORWARDED: it would
         // derive a real key nobody else in the room derives, so the join would succeed
@@ -232,6 +238,8 @@ final class PersonaPreviewModel: RoomAudio {
         do {
             try await engine.connect(url: credential.url, token: credential.token)
         } catch {
+            // ⛔ AN END OR A YIELD DURING THE JOIN ALREADY SET THE PHASE AND THE CLAIM.
+            guard holds(engine, start: start) else { return }
             // ⚠️ The engine has already yielded `.failed` and rethrown; this records
             // that the throw was seen. Letting it escape would crash the process over a
             // network condition.
@@ -242,13 +250,27 @@ final class PersonaPreviewModel: RoomAudio {
             return
         }
 
+        guard holds(engine, start: start) else {
+            // ⛔ THE SHEET CAN CLOSE WHILE THE ENGINE APPLIES THE SAVED DEVICES, BEFORE THE ROOM
+            // CONNECTS. The teardown then disconnected nothing, so this room is live with
+            // nothing left holding it: it is disconnected here, before the microphone is on.
+            await engine.disconnect()
+            return
+        }
+
         // ⛔ THE MICROPHONE PUBLISHED, WHICH IS THE OPPOSITE OF A MEETING AND RIGHT HERE:
         // an audition joined muted is an audition of nothing, unlike a meeting, where
         // joining muted is ordinary. ⚠️ MAC: iOS also turns the loudspeaker on here (the
         // earpiece would have someone hold the phone to their head); a Mac has no
         // earpiece, so there is nothing to choose.
         guard !microphoneDenied else { return }
-        micEnabled = await engine.setMicrophone(enabled: true)
+        let accepted = await engine.setMicrophone(enabled: true)
+        guard holds(engine, start: start) else {
+            // The end came while the microphone was being published: leave nothing behind.
+            await engine.disconnect()
+            return
+        }
+        micEnabled = accepted
     }
 
     // MARK: - Ending
@@ -290,7 +312,11 @@ final class PersonaPreviewModel: RoomAudio {
     /// ⛔ THE PUMP IS CANCELLED BEFORE THE DISCONNECT, which is what keeps the phase the
     /// caller's to set: the SDK reports its disconnect reason AFTER `disconnect()`
     /// returns, so a live pump would overwrite `ended` with a remote drop a moment later.
+    ///
+    /// ⛔ AND THE START IS OVER BEFORE THE DISCONNECT IS AWAITED, so a join that finishes during
+    /// it does not go on to publish the microphone.
     private func teardown() async {
+        starts += 1
         pump?.cancel()
         pump = nil
         await engine?.disconnect()
