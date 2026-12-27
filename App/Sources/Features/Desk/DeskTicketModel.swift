@@ -26,7 +26,7 @@ enum DeskThreadState {
 /// comes back carries facts the request did not.
 ///
 /// ⛔ NOTHING HERE IS RETRIED BY ITSELF. A resent reply could append a second message to a
-/// customer's thread, so a person sends it again, and ``DeskRetryKey`` gives the same words
+/// customer's thread, so a person sends it again, and ``RetryKey`` gives the same words
 /// the same idempotency key. The service's check on it is fail-open.
 @MainActor
 @Observable
@@ -48,7 +48,7 @@ final class DeskTicketModel {
 
     private let desk: DeskRepository
     private let workspaceId: String
-    @ObservationIgnored private var replyKey = DeskRetryKey<String>()
+    @ObservationIgnored private var replyKey = RetryKey<String>()
 
     /// ⛔ THE CONTAINER'S ONE REPOSITORY. See the ⛔ on
     /// ``DeskModel/init(container:workspaceId:role:)``.

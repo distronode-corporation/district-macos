@@ -112,6 +112,7 @@ final class ComposeModel {
     let canSend: Bool
 
     private let inbox: InboxRepository
+    private let sendKeys: InboxSendKeys
     private let contactsRepository: ContactsRepository
     private let role: WorkspaceRole?
 
@@ -123,6 +124,7 @@ final class ComposeModel {
         self.role = role
         canSend = WorkspaceRole.allowsMutation(role)
         inbox = container.inbox
+        sendKeys = container.inboxSendKeys
         contactsRepository = container.contacts
     }
 
@@ -167,6 +169,7 @@ final class ComposeModel {
         recipient = nil
         selectedChannel = 0
         sendState = .idle
+        sendKeys.draftEnded(sendDraft)
         contactsState = .loading
         let pager = contactsRepository.pager(workspaceId: workspaceId)
         switch await pager.loadNext(limit: Self.contactWindow) {
@@ -393,16 +396,17 @@ extension ComposeModel {
         guard canSendNow(body: body, subject: subject), let target else { return false }
         sendState = .sending
 
-        let outcome = await inbox.send(
-            workspaceId: workspaceId,
-            target: target,
-            body: body,
-            // ⚠️ NEVER A BLANK STRING. `messages/send` reads
-            // `(typeof subject === "string" && subject.trim()) || "Message from District"`,
-            // so an empty subject and an absent one are the SAME thing to it, sending
-            // `""` would look like a fix and be none.
-            subject: requiresSubject && !isBlank(subject) ? subject : nil
-        )
+        // ⚠️ NEVER A BLANK STRING. `messages/send` reads
+        // `(typeof subject === "string" && subject.trim()) || "Message from District"`,
+        // so an empty subject and an absent one are the SAME thing to it, sending
+        // `""` would look like a fix and be none.
+        let subject = requiresSubject && !isBlank(subject) ? subject : nil
+        // ⛔ WITH THIS MESSAGE'S KEY, so Send pressed again after a lost answer is the same
+        // message. See ``InboxSendKeys``.
+        let message = OutgoingMessage(channel: target.channel, to: target.to, body: body, subject: subject)
+        let outcome = await sendKeys.send(message, draft: sendDraft) {
+            await inbox.send(workspaceId: workspaceId, target: target, body: body, subject: subject)
+        }
         switch outcome {
         case let .success(message):
             sendState = await .sent(resolve(message.id))
@@ -460,6 +464,11 @@ extension ComposeModel {
             // neutral noun rather than asserting a name nobody supplied.
             title: nil
         )
+    }
+
+    /// This form, to ``InboxSendKeys``.
+    private var sendDraft: String {
+        "\(workspaceId)\ncompose"
     }
 
     private func isBlank(_ text: String) -> Bool {

@@ -136,18 +136,49 @@ extension ThreadModel {
     /// ⚠️ A WHATSAPP REPLY NAMES ITS SENDER when the window read gave one: the number the
     /// customer wrote to, which the web's composer sends on too. Without one the plain
     /// send lets the server choose, as before 8.2.0.
+    ///
+    /// ⛔ WITH THIS MESSAGE'S KEY, so Send pressed again after a lost answer is the same message.
+    /// See ``InboxSendKeys``.
     func sendReply(to recipient: ReplyTarget, body: String, media: [String]) async -> Result<SentMessage, ApiError> {
+        let workspaceId = target.workspaceId
         if let senderId = openWindowSender(for: recipient) {
-            let workspaceId = target.workspaceId
-            return await inbox.sendWhatsApp(workspaceId: workspaceId, to: recipient.to, body: body, senderId: senderId)
+            let message = OutgoingMessage(channel: recipient.channel, to: recipient.to, body: body, senderId: senderId)
+            return await sendKeys.send(message, draft: sendDraft) {
+                await inbox.sendWhatsApp(workspaceId: workspaceId, to: recipient.to, body: body, senderId: senderId)
+            }
         }
-        return await inbox.send(
-            workspaceId: target.workspaceId,
-            target: recipient,
+        let subject = outgoingSubject
+        let message = OutgoingMessage(
+            channel: recipient.channel,
+            to: recipient.to,
             body: body,
-            subject: outgoingSubject,
+            subject: subject,
             mediaUrls: media
         )
+        return await sendKeys.send(message, draft: sendDraft) {
+            await inbox.send(
+                workspaceId: workspaceId,
+                target: recipient,
+                body: body,
+                subject: subject,
+                mediaUrls: media
+            )
+        }
+    }
+
+    /// The composer was emptied, so the next words in it are a new message.
+    func endSendIfBlank(_ text: String) {
+        guard Self.isBlank(text) else { return }
+        sendKeys.draftEnded(sendDraft)
+    }
+
+    /// This thread's composer and its template sheet, to ``InboxSendKeys``.
+    private var sendDraft: String {
+        "\(target.workspaceId)\n\(target.threadKey)"
+    }
+
+    private var templateDraft: String {
+        sendDraft + "\ntemplate"
     }
 
     /// The open window's sender when `recipient` is the WhatsApp reply it was read for.
@@ -165,6 +196,7 @@ extension ThreadModel {
     func loadWhatsAppTemplates() async {
         guard case let .closed(_, senderId) = whatsApp.window else { return }
         whatsApp.templateFailure = nil
+        sendKeys.draftEnded(templateDraft)
         whatsApp.templates = .loading
         switch await inbox.whatsAppTemplates(workspaceId: target.workspaceId, senderId: senderId) {
         case let .success(templates):
@@ -197,13 +229,24 @@ extension ThreadModel {
         // back while the thread is re-read, or a second tap sends a second billed template.
         defer { whatsApp.sendingTemplate = false }
         whatsApp.templateFailure = nil
-        let outcome = await inbox.sendWhatsAppTemplate(
-            workspaceId: target.workspaceId,
+        let workspaceId = target.workspaceId
+        let message = OutgoingMessage(
+            channel: MessageChannel.whatsapp,
             to: to,
+            body: template.filled(with: values),
             senderId: senderId,
-            template: template,
+            templateId: template.id,
             variables: values
         )
+        let outcome = await sendKeys.send(message, draft: templateDraft) {
+            await inbox.sendWhatsAppTemplate(
+                workspaceId: workspaceId,
+                to: to,
+                senderId: senderId,
+                template: template,
+                variables: values
+            )
+        }
         switch outcome {
         case .success:
             // ⛔ THE TEMPLATE DID NOT GO OUT THROUGH THE COMPOSER, SO THE COMPOSER'S IMAGES STAY
