@@ -228,19 +228,6 @@ final class InboxSendKeyTests: XCTestCase {
         XCTAssertNotEqual(keys[1], keys[2])
     }
 
-    /// ⛔ A NEW FORM IS A NEW MESSAGE, also with the same template and values after a lost answer.
-    func testTheSameTemplateInANewFormIsANewMessage() async throws {
-        let transport = Self.transport([(500, "{}")])
-        let (model, reminder) = try await Self.templates(transport)
-
-        _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"])
-        await model.openTemplateForm()
-        _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"])
-
-        XCTAssertEqual(try Self.keys(transport).count, 2)
-        XCTAssertEqual(try Set(Self.keys(transport)).count, 2)
-    }
-
     // MARK: - A WhatsApp reply's number
 
     /// ⛔ THE WINDOW'S ANSWER CAN COME BETWEEN TWO TRIES. The second still leaves the number to the

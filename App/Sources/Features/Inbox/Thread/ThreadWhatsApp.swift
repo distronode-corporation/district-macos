@@ -39,7 +39,7 @@ struct WhatsAppComposer {
     /// conversation, and two taps before a re-render must not send it twice.
     var sendingTemplate = false
     var templateFailure: FailureText?
-    /// The open template form's send whose answer has not come (``ThreadModel/openTemplateForm()``).
+    /// The open template form's send whose answer has not come (``ThreadModel/startTemplateForm()``).
     var send = ComposerSend()
 }
 
@@ -209,13 +209,6 @@ extension ThreadModel {
         return to == recipient.to ? senderId : nil
     }
 
-    /// The template sheet opened. ⛔ A NEW FORM IS A NEW MESSAGE, also with the same template and
-    /// values: the last form's send ended with it.
-    func openTemplateForm() async {
-        whatsApp.send.end()
-        await loadWhatsAppTemplates()
-    }
-
     /// Read the sender's approved templates, for the template sheet.
     ///
     /// ⚠️ THE LAST SEND'S REFUSAL GOES WITH IT: the sheet opening is a new attempt, and a
@@ -232,9 +225,12 @@ extension ThreadModel {
         }
     }
 
-    /// A template was chosen: the refusal of a send on another one is not this form's.
-    func clearTemplateFailure() {
+    /// A template was chosen, the only way into a form: the refusal of a send on another one is not
+    /// this form's. ⛔ AND NEITHER IS ITS KEY, also for the same template and values: a new form is
+    /// a new message.
+    func startTemplateForm() {
         whatsApp.templateFailure = nil
+        whatsApp.send.end()
     }
 
     /// Send one template with its variables. True when the server affirmed it.

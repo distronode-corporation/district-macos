@@ -230,7 +230,7 @@ final class WhatsAppTemplateTests: XCTestCase {
 
         _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"])
         XCTAssertNotNil(model.whatsApp.templateFailure)
-        model.clearTemplateFailure()
+        model.startTemplateForm()
         XCTAssertNil(model.whatsApp.templateFailure, "another template was chosen")
 
         _ = await model.sendWhatsAppTemplate(reminder, variables: ["Ada", "Friday"])

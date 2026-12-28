@@ -60,7 +60,7 @@ struct WhatsAppTemplateSheet: View {
             buttons
         }
         .frame(minWidth: 460, idealWidth: 500, minHeight: 360, idealHeight: 440)
-        .task { await model.openTemplateForm() }
+        .task { await model.loadWhatsAppTemplates() }
         .accessibilityIdentifier(A11yID.Inbox.whatsAppTemplates)
     }
 
@@ -144,7 +144,7 @@ struct WhatsAppTemplateSheet: View {
     }
 
     private func choose(_ template: WhatsAppTemplate) {
-        model.clearTemplateFailure()
+        model.startTemplateForm()
         values = Array(repeating: "", count: ThreadModel.templateVariableCount(template))
         chosen = template.id
     }

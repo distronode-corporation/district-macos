@@ -75,7 +75,7 @@ final class InboxSignOutTests: XCTestCase {
         let container = await ParityFixtures.container(transport)
         let model = await Self.thread(container, MessageChannel.whatsapp)
         await model.refreshWhatsAppWindow()
-        await model.openTemplateForm()
+        await model.loadWhatsAppTemplates()
         guard case let .ready(templates) = model.whatsApp.templates else { return XCTFail("no templates") }
         let reminder = try XCTUnwrap(templates.first)
         var sent = true
