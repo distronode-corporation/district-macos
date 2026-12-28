@@ -50,8 +50,7 @@ final class WhatsAppTemplateFormTests: XCTestCase {
         try await fillIn(window)
         try await send(window, transport, count: 1)
         try await send(window, transport, count: 2)
-        try back(in: window).performClick(nil)
-        await waitUntil { self.fields(in: window).isEmpty }
+        try await goBack(window)
         try await fillIn(window)
         try await send(window, transport, count: 3)
 
@@ -70,7 +69,7 @@ final class WhatsAppTemplateFormTests: XCTestCase {
         // The list's first row, clicked where it is drawn once the templates were read.
         await waitUntil { self.templatesAreShown }
         try await Task.sleep(for: .milliseconds(300))
-        click(window, fromTop: 90)
+        try click(window, NSPoint(x: 120, y: XCTUnwrap(window.contentView).bounds.height - 90))
         await waitUntil { self.fields(in: window).count == 2 }
         for (field, value) in zip(fields(in: window), ["Ada", "Friday"]) {
             window.makeFirstResponder(field)
@@ -101,6 +100,24 @@ final class WhatsAppTemplateFormTests: XCTestCase {
         await waitUntil { self.model?.whatsApp.sendingTemplate == false }
     }
 
+    /// Press Back, the first button from the left in the sheet's bottom row.
+    ///
+    /// ⚠️ TWO WAYS, BECAUSE THE SYSTEMS DIFFER: one draws it as an `NSButton`, which takes no made-up
+    /// click, and a newer one draws it itself. There it is found by clicking along the row: the
+    /// space before it takes no click, and the search ends once the form is gone.
+    private func goBack(_ window: NSWindow) async throws {
+        let buttons = views(in: window).compactMap { $0 as? NSButton }
+        if let back = buttons.min(by: { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }) {
+            back.performClick(nil)
+        } else {
+            for place in stride(from: CGFloat(20), to: 500, by: 12) where !fields(in: window).isEmpty {
+                click(window, NSPoint(x: place, y: 28))
+                try await Task.sleep(for: .milliseconds(150))
+            }
+        }
+        await waitUntil { self.fields(in: window).isEmpty }
+    }
+
     private func present(_ view: some View) -> NSWindow {
         let window = NSWindow(
             contentRect: NSRect(x: -20000, y: -20000, width: 520, height: 460),
@@ -116,12 +133,11 @@ final class WhatsAppTemplateFormTests: XCTestCase {
     }
 
     /// ⚠️ THE RELEASE IS QUEUED BEFORE THE PRESS IS SENT: a press can wait in a loop of its own for it.
-    private func click(_ window: NSWindow, fromTop offset: CGFloat) {
-        let height = window.contentView?.bounds.height ?? 0
+    private func click(_ window: NSWindow, _ point: NSPoint) {
         let events = [NSEvent.EventType.leftMouseDown, .leftMouseUp].compactMap { type in
             NSEvent.mouseEvent(
                 with: type,
-                location: NSPoint(x: 120, y: height - offset),
+                location: point,
                 modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime,
                 windowNumber: window.windowNumber,
@@ -150,11 +166,5 @@ final class WhatsAppTemplateFormTests: XCTestCase {
     private func fields(in window: NSWindow) -> [NSTextField] {
         views(in: window).compactMap { $0 as? NSTextField }.filter(\.isEditable)
             .sorted { $0.convert($0.bounds, to: nil).maxY > $1.convert($1.bounds, to: nil).maxY }
-    }
-
-    /// The first button of the sheet's row. ⚠️ BY ITS PLACE: SwiftUI draws the titles itself.
-    private func back(in window: NSWindow) throws -> NSButton {
-        let buttons = views(in: window).compactMap { $0 as? NSButton }
-        return try XCTUnwrap(buttons.min { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX })
     }
 }
