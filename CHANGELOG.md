@@ -143,18 +143,26 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
   this app calls is unchanged; the room now opens one peer connection by default (falling back
   to two), reconnects sooner after a network loss, and fixes data messages lost at join. Rooms
   already used `encryptionOptions`, so nothing changes in how they are encrypted.
-- DistrictCore `exactVersion` 9.2.1 (from 9.0.1). A sign-out after a refused token store write
+- DistrictCore `exactVersion` 9.2.2 (from 9.0.1). A sign-out after a refused token store write
   revokes the live session instead of the spent one on disk, and a login over such a session
   revokes it; the contract fixtures add the Claudia voice option; the server's error messages
   add six, five for hosted mail and one for a sending domain set up for hosted mail, in English
   and French; a path id that is exactly `.` or `..` is refused before any request is sent;
-  swift-crypto 5.2.0 (from 5.1.2) comes through the core's exact pin. swift-asn1 stays 1.7.3, which 9.2.1's
+  swift-crypto 5.2.0 (from 5.1.2) comes through the core's exact pin. swift-asn1 stays 1.7.3, which 9.2.2's
   `Package.resolved` records too. After an account deletion the app now clears the session
   with the core's local-only `forgetDeletedAccount()`, which sends no revoke and leaves an
   earlier sign-out's pending revoke in place, instead of `forget()`.
+  With 9.2.2, a token request or a login waits for a core sign-out that has started. If the
+  app ends after that sign-out recorded its revoke, the next launch removes the old session
+  from the device, keeps the recorded revoke, and retries it. A quit during
+  a sign-out can take up to 5 seconds.
 
 ### Fixed
 
+- Persona preview: the microphone permission is asked for before the preview call is set up. On a
+  first preview, a slow answer to the prompt could let the assistant leave the call before the
+  person joined, and it then answered without the business's hours and services. A preview closed
+  while it is still starting now stays closed (district-ios#205).
 - Phone numbers: each number's actions report only their own result. A release whose answer was
   lost used to disable Release and Reapply on every number and show its error under all of them.
   A released number now leaves the list, and cannot be released a second time (#217).
@@ -162,6 +170,9 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
 From [#129](https://github.com/distronode-corporation/district-macos/issues/129):
 
 - Phone numbers: a release's warnings each sit on their own line under the eyebrow (#143).
+- Reschedule a booking: the times on screen are always the picked day's. Picking a second day before
+  the first one's times had arrived could leave the first day's times under it, and choosing one
+  moved the booking to that day (#214).
 - Reschedule: in French, the calendar's month and day names are in French, whatever the Mac's
   region format (#138, merged in #155).
 - Analytics and billing: in English, the usage month is written out ("Aug 2026", not
