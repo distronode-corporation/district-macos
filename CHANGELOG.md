@@ -159,6 +159,9 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
 
 ### Fixed
 
+- Working hours: when the hours cannot be read, the editor says so and offers Try again. It used
+  to show every day as not bookable with Save enabled, so a save could add hours the scheduler
+  already had. The same holds when a save partly lands and the read after it fails (#216).
 - Persona preview: the microphone permission is asked for before the preview call is set up. On a
   first preview, a slow answer to the prompt could let the assistant leave the call before the
   person joined, and it then answered without the business's hours and services. A preview closed
