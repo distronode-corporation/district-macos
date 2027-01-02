@@ -47,7 +47,7 @@ final class DeskModelCreateTests: XCTestCase {
         let transport = SettingsTransport(responses: [
             (500, "{}"),
             (500, "{}"),
-            (200, #"{"success":true,"deduplicated":true}"#),
+            (200, Self.replayed),
             (200, Self.queue),
         ])
         let model = Self.model(transport)
@@ -57,10 +57,55 @@ final class DeskModelCreateTests: XCTestCase {
         let third = await model.createTicket(Self.draft)
 
         XCTAssertEqual([first, second, third], [false, false, true])
-        XCTAssertEqual(model.notice, DeskCopy.createDeduplicated)
+        XCTAssertEqual(model.notice, DeskCopy.createSucceeded)
         let keys = try DeskRequestKeys.sent(transport)
         XCTAssertEqual(keys.count, 3)
         XCTAssertEqual(Set(keys).count, 1, "every attempt carries the first one's key")
+    }
+
+    /// ⛔ A REPEAT THAT NAMES NO TICKET IS NOT A SUCCESS: the first try can still fail to be saved.
+    /// The form stays with its words, and the next try carries the same key.
+    func testARepeatThatNamesNoTicketKeepsTheFormAndTheKey() async throws {
+        let transport = SettingsTransport(responses: [
+            (200, #"{"success":true,"deduplicated":true}"#),
+            (200, Self.queue),
+            (200, Self.created),
+            (200, Self.queue),
+        ])
+        let model = Self.model(transport)
+
+        let first = await model.createTicket(Self.draft)
+
+        XCTAssertFalse(first, "the form closes only on a ticket the service names")
+        XCTAssertNil(model.notice)
+        XCTAssertEqual(
+            model.composeFailure,
+            "This request is still being opened. Please try again in a moment."
+        )
+
+        let second = await model.createTicket(Self.draft)
+        XCTAssertTrue(second)
+        let keys = try DeskRequestKeys.sent(transport)
+        XCTAssertEqual(keys.count, 2)
+        XCTAssertEqual(Set(keys).count, 1)
+    }
+
+    /// The service's own refusal while the first try is still being saved says the same.
+    func testATicketStillBeingOpenedKeepsTheFormAndTheKey() async throws {
+        let transport = SettingsTransport(responses: [
+            (409, DeskReplyKeyTests.stillOpening),
+            (200, Self.replayed),
+            (200, Self.queue),
+        ])
+        let model = Self.model(transport)
+
+        let first = await model.createTicket(Self.draft)
+        XCTAssertFalse(first)
+        XCTAssertEqual(model.composeFailure, DeskWrite.stillSaving)
+
+        let second = await model.createTicket(Self.draft)
+        XCTAssertTrue(second)
+        XCTAssertEqual(try Set(DeskRequestKeys.sent(transport)).count, 1)
     }
 
     func testAChangedDraftAndADraftAfterASuccessGetNewKeys() async throws {
@@ -82,6 +127,33 @@ final class DeskModelCreateTests: XCTestCase {
         let keys = try DeskRequestKeys.sent(transport)
         XCTAssertEqual(keys.count, 3)
         XCTAssertEqual(Set(keys).count, 3)
+    }
+
+    /// The service refuses a subject over 200 characters, so Create is off for one. ⚠️ It counts
+    /// UTF-16 units after trimming, so an emoji is two.
+    func testTheSubjectsLengthIsCountedAsTheServiceCountsIt() async {
+        let transport = SettingsTransport([])
+        let model = Self.model(transport)
+        var draft = Self.draft
+
+        draft.subject = " " + String(repeating: "a", count: 200) + " "
+        XCTAssertTrue(draft.isComplete)
+        XCTAssertFalse(draft.subjectTooLong)
+
+        // The minimum is counted the same way: two emoji are four units.
+        draft.subject = "\u{1F600}\u{1F600}"
+        XCTAssertTrue(draft.isComplete)
+        draft.subject = "\u{1F600}"
+        XCTAssertFalse(draft.isComplete)
+
+        for subject in [String(repeating: "a", count: 201), String(repeating: "a", count: 199) + "\u{1F600}"] {
+            draft.subject = subject
+            XCTAssertFalse(draft.isComplete)
+            XCTAssertTrue(draft.subjectTooLong)
+            let created = await model.createTicket(draft)
+            XCTAssertFalse(created)
+        }
+        XCTAssertTrue(transport.requests.isEmpty)
     }
 
     func testBlanksAroundAFieldKeepTheKey() async throws {
@@ -183,6 +255,9 @@ final class DeskModelCreateTests: XCTestCase {
     """#
 
     private static let created = #"{"success":true,"ticket":\#(summary)}"#
+
+    /// The service's answer to a key whose ticket is saved.
+    private static let replayed = #"{"success":true,"deduplicated":true,"ticket":\#(summary)}"#
 
     private static let queue = #"{"success":true,"tickets":[\#(summary)]}"#
 }

@@ -101,7 +101,7 @@ final class DeskModel {
     /// ⚠️ SHORTER THAN ``creating``, which also covers the queue's reload after the answer.
     private(set) var sending: [String]?
 
-    @ObservationIgnored private var createKey = DeskRetryKey<[String]>()
+    @ObservationIgnored private var createKey = RetryKey<[String]>()
 
     /// Why the last submit from the new-ticket form did not go through, or nil.
     ///
@@ -214,7 +214,7 @@ final class DeskModel {
     /// ⛔ A TICKET STILL ON ITS WAY KEEPS ITS KEY. If its answer is lost, the same words sent
     /// from the next form are its retry. Every other key goes, a failed draft's included.
     func ticketFormClosed() {
-        createKey.formClosed(sending: sending)
+        createKey.draftEnded(sending: sending)
     }
 
     func select(_ status: DeskTicketStatus?) {
@@ -264,7 +264,7 @@ final class DeskModel {
     ///
     /// ⛔ THE SAME DRAFT SENT AGAIN AFTER A FAILURE KEEPS ITS IDEMPOTENCY KEY, so a create whose
     /// answer was lost does not open a second ticket. A changed draft, and any draft after a
-    /// success or in a reopened form, gets a new key. See ``DeskRetryKey``.
+    /// success or in a reopened form, gets a new key. See ``RetryKey``.
     ///
     /// ⛔ NOTHING RETRIES THIS BY ITSELF. The service's check on the key is fail-open, so a
     /// resend during an outage can put a second ticket in a human's queue.
@@ -302,18 +302,18 @@ final class DeskModel {
         )
         sending = nil
         switch result {
-        case let .success(creation):
+        case .success(.created):
             createKey.succeeded(fields)
-            // ⚠️ A DEDUPLICATED CREATE IS A SUCCESS AND SAYS SO. The key already
-            // produced a ticket, which is what the key is for; reporting it as a
-            // failure would make a retried submit look broken and invite a third.
-            if case .deduplicated = creation {
-                notice = DeskCopy.createDeduplicated
-            } else {
-                notice = DeskCopy.createSucceeded
-            }
+            notice = DeskCopy.createSucceeded
             await reloadQueue()
             return true
+        case .success(.deduplicated):
+            // ⛔ NOT KNOWN YET, SO NOT A SUCCESS. The answer names no ticket: it says that a
+            // submit with this key arrived, and that one can still fail to be saved. The form
+            // keeps its words and its key, and the queue is read in case the ticket is there.
+            composeFailure = DeskWrite.stillSaving
+            await reloadQueue()
+            return false
         case let .failure(error):
             composeFailure = FailureText.from(error).message
             return false
@@ -350,10 +350,18 @@ struct DeskComposerState {
         message.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// ⛔ THE ROUTE'S OWN RULE: a subject of at least 3 characters and a non-empty
+    /// The longest subject the route takes.
+    static let subjectLimit = 200
+
+    /// ⚠️ UTF-16 UNITS, which is what the route counts: one emoji is two or more.
+    var subjectTooLong: Bool {
+        trimmedSubject.utf16.count > Self.subjectLimit
+    }
+
+    /// ⛔ THE ROUTE'S OWN RULE: a subject of 3 to 200 characters and a non-empty
     /// message. Checked here so an operator is not charged a round trip to be told,
     /// and the server still decides.
     var isComplete: Bool {
-        trimmedSubject.count >= 3 && !trimmedMessage.isEmpty
+        trimmedSubject.utf16.count >= 3 && !subjectTooLong && !trimmedMessage.isEmpty
     }
 }

@@ -165,6 +165,9 @@ final class SessionModel {
         if CallTeardown.endsSoftphone(next) {
             Task { await callStack.endSoftphone() }
         }
+        if case .signedOut = next {
+            container.sessionNumber.ended()
+        }
         switch next {
         case .signedOut, .unavailable:
             // ⚠️ NOTHING IS WITHDRAWN: there is no session left to do it with, and the
@@ -309,6 +312,9 @@ final class SessionModel {
             // ⚠️ BEFORE the phase moves, so its `.signedIn` writes the language for this
             // account whatever this Mac stored for the last one.
             language?.signInCompleted()
+            // ⚠️ AGAIN HERE, for a sign-in over a session that could not be checked, which never
+            // passed through `signedOut` and may be somebody else's.
+            container.sessionNumber.ended()
             await refreshPhase()
             // ⚠️ AFTER the phase is settled, so a model woken by the change reads a
             // coordinator that already holds a token rather than racing the refresh.

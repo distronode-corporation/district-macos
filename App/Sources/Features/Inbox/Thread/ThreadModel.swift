@@ -117,7 +117,10 @@ final class ThreadModel {
     /// struct, so the only thing a write can move is which target is selected, the
     /// thread cannot be re-pointed at another conversation by mistake.
     let inbox: InboxRepository
+    let session: SessionNumber
     var target: ThreadTarget
+    /// The reply's send whose answer has not come. A template's is ``WhatsAppComposer/send``.
+    var replySend = ComposerSend()
 
     /// The pending debounced save. Cancelled and replaced on every edit.
     ///
@@ -174,7 +177,8 @@ final class ThreadModel {
             workspaceId: workspaceId,
             role: role,
             threadKey: threadKey,
-            replyTargets: replyTargets
+            replyTargets: replyTargets,
+            session: container.sessionNumber
         )
     }
 
@@ -184,9 +188,11 @@ final class ThreadModel {
         workspaceId: String,
         role: WorkspaceRole?,
         threadKey: String,
-        replyTargets: [ReplyTarget]
+        replyTargets: [ReplyTarget],
+        session: SessionNumber = SessionNumber()
     ) {
         self.inbox = inbox
+        self.session = session
         target = ThreadTarget(
             workspaceId: workspaceId,
             threadKey: threadKey,
@@ -213,7 +219,10 @@ final class ThreadModel {
             return
         }
         state = .loading
-        switch await inbox.timeline(workspaceId: target.workspaceId, selector: selector) {
+        guard let outcome = await session.during({
+            await inbox.timeline(workspaceId: target.workspaceId, selector: selector)
+        }) else { return }
+        switch outcome {
         case let .success(page):
             setContent(.from(page, media: composerMedia))
         case let .failure(error):
@@ -268,6 +277,7 @@ final class ThreadModel {
     /// shared with ``subjectChanged(_:)``.
     func composerTextChanged(_ text: String) {
         composerText = text
+        noteBoxChange()
         armAutosave(text)
     }
 
@@ -288,6 +298,7 @@ final class ThreadModel {
     /// keystroke would otherwise never be written.
     func subjectChanged(_ subject: String) {
         composerSubject = subject
+        noteBoxChange()
         armAutosave(composerText)
     }
 
@@ -323,21 +334,22 @@ final class ThreadModel {
     /// half. Sending one is not an error the server reports: it substitutes
     /// "Message from District" and delivers, so the operator learns nothing and the
     /// customer's mail client threads the reply onto the wrong conversation.
-    func send() async {
-        guard canReply, let recipient = target.replyTarget else { return }
+    ///
+    /// ⚠️ `asked` as in ``ComposerSend/start(_:session:again:)``.
+    func send(again asked: SendAttempt? = nil) async {
+        guard canReply, let recipient = target.replyTarget, let message = outgoingMessage else { return }
         guard var content = current, !content.sending, !content.attaching, canSendNow else { return }
-        let body = composerText
-        // ⛔ ONLY A CHANNEL THAT CARRIES IMAGES SENDS THEM (max review), behind the hold.
-        let media = canAttach ? content.attachments : []
+        guard let attempt = replySend.start(message, session: session.value, again: asked) else { return }
 
         content.sending = true
         content.sendFailure = nil
         setContent(content)
 
-        // ⚠️ ``sendReply(to:body:media:)`` picks the route: a WhatsApp reply names its sender.
-        switch await sendReply(to: recipient, body: body, media: media) {
+        // ⚠️ ``deliver(_:)`` picks the route: a WhatsApp reply names its sender.
+        guard let outcome = await session.during({ await deliver(attempt) }) else { return }
+        switch outcome {
         case .success:
-            await finishSend(sent: media)
+            guard await session.during({ await finishSend(attempt) }) != nil else { return }
             await noteMetaSend(to: recipient)
         case let .failure(error):
             // ⚠️ THE CONVERSATION STAYS, AND SO DO THE ATTACHMENTS. They are already
@@ -346,9 +358,11 @@ final class ThreadModel {
             // have landed, and a second attempt is a second charge.
             guard var latest = current else { return }
             latest.sending = false
-            latest.sendFailure = FailureText.from(error)
+            latest.sendFailure = FailureText.fromSend(error)
             setContent(latest)
-            await noteWindowRefusal(error, for: recipient)
+            replySend.failed(attempt, error, now: outgoingMessage)
+            guard await session.during({ await showWhatMayHaveGoneOut(error) }) != nil,
+                  await session.during({ await noteWindowRefusal(error, for: recipient) }) != nil else { return }
             noteMetaWindowRefusal(error, for: recipient)
         }
     }
@@ -406,7 +420,15 @@ final class ThreadModel {
     ///
     /// ⚠️ AND THE SERVER DRAFT IS DELETED, NOT LEFT TO EXPIRE. A draft that survives
     /// its own send is a message the operator sends twice on their next device.
-    private func finishSend(sent: [String]) async {
+    ///
+    /// ⛔ ONLY WHILE THE BOX STILL HOLDS EXACTLY WHAT WENT OUT. Words that came meanwhile are
+    /// another message, and the saved draft is theirs.
+    private func finishSend(_ attempt: SendAttempt) async {
+        replySend.succeeded(attempt)
+        guard attempt.message.holds(body: composerText, subject: outgoingSubject) else {
+            await load()
+            return
+        }
         autosaveTask?.cancel()
         autosaveTask = nil
         composerText = ""
@@ -415,9 +437,11 @@ final class ThreadModel {
         // inheriting the one that went out.
         composerSubject = ""
         // ⛔ RETRIED ONCE, THEN NAMED. See ``draftNotice``.
-        if await !deleteDraft(), await !deleteDraft() {
+        guard let gone = await session.during({ await deleteDraft() ? true : await deleteDraft() }) else { return }
+        if !gone {
             draftNotice = Self.sentDraftSurvived
         }
+        let sent = attempt.message.mediaUrls
         // ⛔ ONLY WHAT WENT OUT IS CLEARED (max review, #99 and #95): held images stay, as their
         // sentence says, and so does one that landed mid-send. With no body they are not
         // stored (a blank draft is a DELETE); the next keystroke's autosave writes them back.
@@ -427,7 +451,7 @@ final class ThreadModel {
             held: held,
             note: held.isEmpty ? nil : composerMedia.note
         )
-        await load()
+        guard await session.during({ await load() }) != nil else { return }
         seedSubjectIfNeeded()
     }
 
@@ -454,32 +478,6 @@ final class ThreadModel {
             held: content.heldAttachments,
             note: content.channelNote
         )
-    }
-
-    /// ⛔ THE COPY ALREADY ON SCREEN WINS A COLLISION. Both are the same row from the
-    /// same server, so neither is fresher, and replacing it would recompose a bubble
-    /// the operator is looking at for no visible change.
-    ///
-    /// ⚠️ RE-SORTED AFTER THE MERGE RATHER THAN CONCATENATED. Concatenation is only
-    /// correct if every event of the older page precedes every event held, which is
-    /// what the cursor promises about a server this client cannot see; the cost of
-    /// being wrong is a conversation that reads out of order.
-    ///
-    /// ⚠️ THE TIMESTAMP IS COMPARED AS A STRING, WHICH IS CHRONOLOGICAL ONLY BECAUSE
-    /// THE SERVER EMITS ONE FIXED-WIDTH ISO-8601 FORM for every row. This client owns
-    /// no date parsing, for the reason ``MessageDraft/updatedAt`` documents; the id
-    /// tiebreak matches the server's own total order.
-    static func merge(held: [ThreadEvent], older: [ThreadEvent]) -> [ThreadEvent] {
-        var seen = Set(held.map(\.id))
-        var merged = held
-        for event in older {
-            guard !seen.contains(event.id) else { continue }
-            seen.insert(event.id)
-            merged.append(event)
-        }
-        return merged.sorted { lhs, rhs in
-            lhs.timestamp == rhs.timestamp ? lhs.id < rhs.id : lhs.timestamp < rhs.timestamp
-        }
     }
 
     /// ⚠️ INTERNAL RATHER THAN `private` FOR ``canSendNow``; see ``autosaveTask``.

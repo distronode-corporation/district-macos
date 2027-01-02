@@ -94,6 +94,75 @@ final class PersonaPreviewStateTests: XCTestCase {
         XCTAssertFalse(harness.callStack.hasLiveRoom)
     }
 
+    /// ⛔ A JOIN THAT FINISHES AFTER THE SHEET WAS CLOSED MUST NOT PUBLISH THE MICROPHONE. The
+    /// teardown ran before the room was connected, so the join disconnects it itself.
+    func testAJoinThatFinishesAfterTheEndIsDisconnectedAndStaysSilent() async {
+        for yields in [false, true] {
+            let harness = Harness()
+            let gate = JoinGate()
+            harness.engine.join = { await gate.wait() }
+            let start = Task { await harness.model.start() }
+            await waitUntil { gate.isWaiting }
+            XCTAssertTrue(gate.isWaiting)
+
+            if yields {
+                await harness.callStack.endRoom(.telephoneCall)
+            } else {
+                await harness.model.end()
+            }
+            let disconnects = harness.engine.disconnects
+            gate.open()
+            await start.value
+
+            XCTAssertTrue(harness.engine.microphoneRequests.isEmpty)
+            XCTAssertEqual(harness.engine.disconnects, disconnects + 1, "the late room is left")
+            XCTAssertFalse(harness.model.micEnabled)
+            XCTAssertEqual(harness.model.phase, .ended(yields ? .yielded(.telephoneCall) : .stopped))
+            XCTAssertFalse(harness.callStack.hasLiveRoom)
+        }
+    }
+
+    /// ⛔ NOR WHEN IT FINISHES WHILE THE TEARDOWN IS STILL DISCONNECTING.
+    func testAJoinThatFinishesDuringTheTeardownStaysSilent() async {
+        let harness = Harness()
+        let join = JoinGate()
+        let leave = JoinGate()
+        harness.engine.join = { await join.wait() }
+        let start = Task { await harness.model.start() }
+        await waitUntil { join.isWaiting }
+        harness.engine.leave = { await leave.wait() }
+
+        let end = Task { await harness.model.end() }
+        await waitUntil { leave.isWaiting }
+        harness.engine.leave = nil
+        join.open()
+        await start.value
+        leave.open()
+        await end.value
+
+        XCTAssertTrue(harness.engine.microphoneRequests.isEmpty)
+        XCTAssertFalse(harness.model.micEnabled)
+        XCTAssertEqual(harness.model.phase, .ended(.stopped))
+    }
+
+    /// A join that fails after the end does not turn "stopped" into a failure.
+    func testAJoinThatFailsAfterTheEndSaysNothing() async {
+        let harness = Harness()
+        let gate = JoinGate()
+        harness.engine.join = {
+            await gate.wait()
+            throw CancellationError()
+        }
+        let start = Task { await harness.model.start() }
+        await waitUntil { gate.isWaiting }
+        await harness.model.end()
+        gate.open()
+        await start.value
+
+        XCTAssertEqual(harness.model.phase, .ended(.stopped))
+        XCTAssertNil(harness.model.failure)
+    }
+
     /// ⛔ THE PASSPHRASE REACHES THE SDK VERBATIM AND IS NEVER BASE64-DECODED. Every
     /// LiveKit SDK UTF-8-encodes this string and runs PBKDF2 over those ASCII bytes;
     /// decoding it first selects a different key, and the failure is not an error ,
@@ -330,6 +399,25 @@ private final class MicrophoneGate {
     }
 }
 
+/// One step of a session, held open until the test lets it go.
+@MainActor
+private final class JoinGate {
+    private var pending: CheckedContinuation<Void, Never>?
+
+    var isWaiting: Bool {
+        pending != nil
+    }
+
+    func wait() async {
+        await withCheckedContinuation { pending = $0 }
+    }
+
+    func open() {
+        pending?.resume()
+        pending = nil
+    }
+}
+
 /// A media session that records what it was asked to do and emits what a test tells it
 /// to.
 ///
@@ -346,6 +434,9 @@ private final class FakePreviewEngine: PersonaPreviewEngine, @unchecked Sendable
     /// ⚠️ NAMED FOR WHAT IT HOLDS RATHER THAN FOR THE METHOD, because Swift will not
     /// take a stored property and a method of the same base name on one type.
     var participants: [RoomParticipantSnapshot] = []
+    /// What a join and a disconnect wait for, when a test holds one open.
+    var join: (@Sendable () async throws -> Void)?
+    var leave: (@Sendable () async -> Void)?
 
     init() {
         let (stream, continuation) = AsyncStream<RoomEngineEvent>.makeStream()
@@ -359,10 +450,12 @@ private final class FakePreviewEngine: PersonaPreviewEngine, @unchecked Sendable
 
     func connect(url: String, token: String) async throws {
         connects.append((url, token))
+        try await join?()
     }
 
     func disconnect() async {
         disconnects += 1
+        await leave?()
     }
 
     func setMicrophone(enabled: Bool) async -> Bool {

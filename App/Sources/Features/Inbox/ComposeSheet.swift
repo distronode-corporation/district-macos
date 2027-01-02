@@ -15,8 +15,8 @@ import SwiftUI
 /// behind them.
 ///
 /// ⚠️ THE STRUCTURE IS ``DeskComposeSheet``'s: a ``MacSheetChrome`` with a Cancel and a
-/// confirm in its button row, the draft held in `@State` on the sheet so a dismissal takes
-/// it and a reopen starts clean, and the submit disabled for the whole round trip. The
+/// confirm in its button row, and the submit disabled for the whole round trip. ⚠️ The draft
+/// is the MODEL'S, unlike that sheet's: a dismissal keeps it (``ComposeModel/messageText``). The
 /// gating and error handling are ``CreateContactSheet``'s: refused locally when the
 /// role would be refused server-side, and a 4xx sentence shown verbatim.
 ///
@@ -29,9 +29,6 @@ struct ComposeSheet: View {
     /// be resolved still dismisses, the message went out, and the list behind is
     /// refreshed by the caller either way. See ``ComposeModel/landing``.
     let onSent: (Route?) -> Void
-
-    @State private var messageText = ""
-    @State private var subject = ""
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
@@ -66,11 +63,8 @@ struct ComposeSheet: View {
             buttons
         }
         // ⛔ ``ComposeModel/prepare()``, NOT A BARE READ. The model is held at the
-        // inbox screen's scope so a presentation cannot rebuild it mid-flight, which
-        // means a cancelled compose would otherwise reopen holding the last
-        // recipient, channel and failure sentence. `prepare()` clears those and
-        // re-reads the contact window; the typed message lives in this sheet's own
-        // `@State` and goes with the dismissal.
+        // inbox screen's scope so a presentation cannot rebuild it mid-flight, so it
+        // decides what a reopened form still holds, and re-reads the contact window.
         .task { await model.prepare() }
     }
 
@@ -282,13 +276,13 @@ struct ComposeSheet: View {
             if model.requiresSubject {
                 SettingsField(
                     label: InboxCopy.subject,
-                    text: Binding(get: { subject }, set: { subject = $0 }),
+                    text: Binding(get: { model.subject }, set: { model.subject = $0 }),
                     enabled: !sending
                 )
             }
             SettingsField(
                 label: InboxCopy.message2,
-                text: Binding(get: { messageText }, set: { messageText = $0 }),
+                text: Binding(get: { model.messageText }, set: { model.messageText = $0 }),
                 enabled: !sending,
                 multiline: true
             )
@@ -318,9 +312,12 @@ struct ComposeSheet: View {
             // A send is billable carrier segments or a Postmark send, capped at
             // 30/min per workspace; a second tap must not become a second charge
             // and a message the customer receives twice.
-            .disabled(!model.canSendNow(body: messageText, subject: subject))
+            .disabled(!model.canSendNow)
             .keyboardShortcut(.districtSubmit)
             .macSheetDefaultButton()
+            .resendQuestion(model.firstSend.question, onDismiss: { model.firstSend.dismissQuestion() }, send: { asked in
+                Task { await submit(again: asked) }
+            })
     }
 
     /// ⛔ THE SHEET CLOSES ON A SENT MESSAGE EVEN WHEN THE THREAD COULD NOT BE RESOLVED,
@@ -328,8 +325,8 @@ struct ComposeSheet: View {
     /// up with the text still in it would invite a second send, a second charge and a
     /// duplicate for the customer. The caller refreshes the list instead; the new
     /// thread is at the top of it.
-    private func submit() async {
-        guard await model.send(body: messageText, subject: subject) else { return }
+    private func submit(again asked: SendAttempt? = nil) async {
+        guard await model.send(again: asked) else { return }
         onSent(model.landing)
         dismiss()
     }

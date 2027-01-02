@@ -238,6 +238,32 @@ extension ThreadModel {
         adoptSubject(derived)
     }
 
+    /// ⛔ THE COPY ALREADY ON SCREEN WINS A COLLISION. Both are the same row from the
+    /// same server, so neither is fresher, and replacing it would recompose a bubble
+    /// the operator is looking at for no visible change.
+    ///
+    /// ⚠️ RE-SORTED AFTER THE MERGE RATHER THAN CONCATENATED. Concatenation is only
+    /// correct if every event of the older page precedes every event held, which is
+    /// what the cursor promises about a server this client cannot see; the cost of
+    /// being wrong is a conversation that reads out of order.
+    ///
+    /// ⚠️ THE TIMESTAMP IS COMPARED AS A STRING, WHICH IS CHRONOLOGICAL ONLY BECAUSE
+    /// THE SERVER EMITS ONE FIXED-WIDTH ISO-8601 FORM for every row. This client owns
+    /// no date parsing, for the reason ``MessageDraft/updatedAt`` documents; the id
+    /// tiebreak matches the server's own total order.
+    static func merge(held: [ThreadEvent], older: [ThreadEvent]) -> [ThreadEvent] {
+        var seen = Set(held.map(\.id))
+        var merged = held
+        for event in older {
+            guard !seen.contains(event.id) else { continue }
+            seen.insert(event.id)
+            merged.append(event)
+        }
+        return merged.sorted { lhs, rhs in
+            lhs.timestamp == rhs.timestamp ? lhs.id < rhs.id : lhs.timestamp < rhs.timestamp
+        }
+    }
+
     // MARK: - The autosave timer
 
     /// (Re)arm the debounced draft write.
