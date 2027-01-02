@@ -237,12 +237,12 @@ final class IncomingCallModel: LiveCallControls, LiveCallOwner, DesktopRingSink 
     /// is resolved here, in both directions.
     func sessionChanged(_ phase: AuthPhase) {
         switch phase {
-        case .checking:
+        // ⛔ "COULD NOT CHECK" ENDS NOTHING: the answer asks for itself. See ``IncomingCallSession``.
+        case .checking, .unavailable:
             session = .unknown
         case .signedIn:
             session = .usable
-        // ⚠️ `unavailable` COUNTS AS UNUSABLE. See the ⚠️ on ``IncomingCallSession``.
-        case .signedOut, .unavailable:
+        case .signedOut:
             session = .unusable
             endForNoSession()
         }

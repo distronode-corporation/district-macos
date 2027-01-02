@@ -8,11 +8,12 @@ import Foundation
 /// only refused once the gate says there is nothing to answer WITH. A `Bool`
 /// defaulting to false would end that ring before anyone could reach it.
 ///
-/// ⚠️ ``AuthPhase/unavailable(_:)`` MAPS TO ``unusable`` EVEN THOUGH THE SESSION
-/// MAY BE INTACT. That phase means "we could not check", a locked Keychain, a
-/// throttled refresh, and in every one of those cases the answer request has no
-/// bearer to send, so it would 401 and present as a refusal anyway. Ending the
-/// call honestly is better than a spinner that resolves into an error.
+/// ⛔ ``AuthPhase/unavailable(_:)`` IS ``unknown``, NOT ``unusable``. That phase means "we could
+/// not check" (a locked Keychain, a throttled refresh, no network yet), and the session is
+/// intact. It also lasts: nothing asks again until somebody presses Try again. Taken for "no
+/// session", it would end the ring an Answer in Notification Center opened the app for, the
+/// call it had just answered, and every later one. The answer asks for the session itself, and
+/// says so when it cannot be had.
 enum IncomingCallSession: Equatable {
     case unknown
     case usable

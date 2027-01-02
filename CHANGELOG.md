@@ -173,6 +173,9 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
 - Phone numbers: each number's actions report only their own result. A release whose answer was
   lost used to disable Release and Reapply on every number and show its error under all of them.
   A released number now leaves the list, and cannot be released a second time (#217).
+- A call keeps ringing, and a call being answered goes on, when the app could not check the
+  sign-in for a moment (a Mac that has just started, or too many checks at once). Only a session
+  that has ended stops one, as on the iPhone.
 
 From [#129](https://github.com/distronode-corporation/district-macos/issues/129):
 
