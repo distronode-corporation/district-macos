@@ -163,6 +163,9 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
   first preview, a slow answer to the prompt could let the assistant leave the call before the
   person joined, and it then answered without the business's hours and services. A preview closed
   while it is still starting now stays closed (district-ios#205).
+- Phone numbers: each number's actions report only their own result. A release whose answer was
+  lost used to disable Release and Reapply on every number and show its error under all of them.
+  A released number now leaves the list, and cannot be released a second time (#217).
 
 From [#129](https://github.com/distronode-corporation/district-macos/issues/129):
 
