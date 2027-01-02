@@ -1,0 +1,13 @@
+Fixes for messages, bookings, phone numbers, Desk, contacts and calls.
+
+- Inbox: a message you send again because no answer came goes out only once. If it may already have been sent, the app says so and asks before it sends another.
+- Inbox: closing the new message form keeps what you wrote.
+- Desk: a reply or a new ticket that you send again after a failure is recognized as the same one, so it is not posted twice. What you wrote stays until it is saved.
+- Desk: a ticket's subject can have up to 200 characters, and the form says so when it is longer.
+- Contacts: renaming a contact changes only its name and keeps what was changed on the web in the meantime.
+- A call keeps ringing, and a call you are answering goes on, when the app could not check your sign-in for a moment.
+- Rescheduling a booking always shows the free times of the day you picked. Picking a second day quickly could show the first day's times, and the booking then moved to that day.
+- Working hours: when your hours cannot be loaded, the app says so and offers Try again. It no longer shows an empty week that you could save.
+- Phone numbers: the result of an action shows only on the number it belongs to, and a number you released leaves the list.
+- The persona preview asks for your microphone before the call starts, so a first preview answers with your business's hours and services. A preview you close while it is starting stays closed.
+- Calls reconnect sooner after your network drops.
