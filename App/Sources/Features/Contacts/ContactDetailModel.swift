@@ -163,17 +163,11 @@ final class ContactDetailModel {
 
     /// Rename the contact.
     ///
-    /// ⛔ THE WHOLE LOADED CONTACT GOES WITH IT, AND THAT IS NOT BELT AND
-    /// BRACES: IT IS THE MINIMUM `contacts/update` ACCEPTS. The route replaces every
-    /// column it knows about on every call, so a body carrying only a name clears
-    /// both addresses (trips its own "a contact needs a phone number or an email
-    /// address" check: **400**, before any row is touched) and blanks Budget,
-    /// Timeline, Website and the LinkedIn handle. See the ⛔ on
-    /// ``ContactsRepository/rename(workspaceId:contact:name:)``.
-    ///
-    /// ⚠️ `loaded.contact` IS THE COPY ``beginMutation()`` CLAIMED, not a re-read
-    /// of `state`, so a poll tick landing mid-rename cannot swap the values this
-    /// request is about to write back.
+    /// ⛔ THE NAME AND NOTHING ELSE. `contacts/update` writes the columns a request carries
+    /// and leaves the others alone, so sending back the ones on screen would undo whatever
+    /// was changed on the web since they were read. DistrictCore's
+    /// ``ContactsRepository/rename(workspaceId:contact:name:)`` sends every column the contact
+    /// it is given has, so it is given one that has none.
     ///
     /// ⚠️ REFUSES A BLANK OR UNCHANGED NAME LOCALLY. Neither is an edit, and the
     /// server would answer the first as a validation error.
@@ -188,13 +182,10 @@ final class ContactDetailModel {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard case let .content(current) = state else { return }
         guard !trimmed.isEmpty, trimmed != current.contact.name else { return }
-        guard let loaded = beginMutation() else { return }
+        guard let bare = Contact.bare(id: contactId, workspaceId: workspaceId) else { return }
+        guard beginMutation() != nil else { return }
 
-        let outcome = await contacts.rename(
-            workspaceId: workspaceId,
-            contact: loaded.contact,
-            name: trimmed
-        )
+        let outcome = await contacts.rename(workspaceId: workspaceId, contact: bare, name: trimmed)
         await settle(outcome)
     }
 
@@ -349,5 +340,16 @@ final class ContactDetailModel {
     private static func detailFailure(_ error: ApiError) -> FailureText {
         guard error.httpStatus == 404 else { return FailureText.from(error) }
         return FailureText(message: ContactsCopy.contactNotAvailable, action: .none)
+    }
+}
+
+private extension Contact {
+    /// A contact that is an id and no more.
+    ///
+    /// ⚠️ DECODED, because the type has no public initialiser. It cannot fail with these keys;
+    /// were it to, nothing is sent.
+    static func bare(id: String, workspaceId: String) -> Contact? {
+        let fields = ["id": id, "workspaceId": workspaceId, "name": "", "createdAt": ""]
+        return try? JSONDecoder().decode(Contact.self, from: JSONEncoder().encode(fields))
     }
 }

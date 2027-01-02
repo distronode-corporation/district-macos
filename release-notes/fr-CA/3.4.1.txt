@@ -1,0 +1,15 @@
+Corrections pour les messages, les rendez-vous, les numéros de téléphone, le Comptoir, les contacts et les appels.
+
+- Boîte de réception : un message que vous envoyez de nouveau parce qu'aucune réponse n'est venue ne part qu'une seule fois. S'il a peut-être déjà été envoyé, l'application l'indique et vous demande confirmation avant d'en envoyer un autre.
+- Boîte de réception : fermer le formulaire de nouveau message conserve ce que vous avez écrit.
+- Comptoir : une réponse ou un nouveau billet envoyé de nouveau après un échec est reconnu comme le même, et n'est donc pas publié deux fois. Votre texte reste là jusqu'à ce qu'il soit enregistré.
+- Comptoir : l'objet d'un billet peut compter jusqu'à 200 caractères, et le formulaire vous l'indique s'il est plus long.
+- Contacts : renommer un contact change seulement son nom et conserve ce qui a été modifié sur le Web entre-temps.
+- Un appel continue de sonner, et un appel auquel vous répondez se poursuit, quand l'application n'a pas pu vérifier votre session pendant un instant.
+- Le report d'un rendez-vous affiche toujours les heures libres du jour choisi. Si vous choisissiez vite un deuxième jour, les heures du premier pouvaient s'afficher, et le rendez-vous était alors déplacé à ce premier jour.
+- Heures de disponibilité : si vos heures ne peuvent pas être chargées, l'application l'indique et offre « Réessayer ». Elle n'affiche plus une semaine vide que vous pouviez enregistrer.
+- Numéros de téléphone : le résultat d'une action s'affiche seulement pour le numéro concerné, et un numéro libéré disparaît de la liste.
+- L'aperçu de la persona demande l'accès à votre microphone avant le début de l'appel. Un premier aperçu répond donc avec les heures et les services de votre entreprise. Un aperçu que vous fermez pendant qu'il démarre reste fermé.
+- Les appels se reconnectent plus vite après une coupure du réseau.
+
+Si vous passez de la version 3.3.0 à celle-ci, vous recevez aussi les nouveautés de la 3.4.0 : la configuration, la vérification en deux étapes et la suppression du compte dans l'application, ainsi que d'autres corrections.

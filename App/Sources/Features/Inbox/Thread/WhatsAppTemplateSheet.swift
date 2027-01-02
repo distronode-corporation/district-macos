@@ -85,6 +85,17 @@ struct WhatsAppTemplateSheet: View {
             .keyboardShortcut(.districtSubmit)
             .macSheetDefaultButton()
             .accessibilityIdentifier(A11yID.Inbox.whatsAppTemplateSend)
+            .resendQuestion(
+                model.whatsApp.send.question,
+                onDismiss: { model.whatsApp.send.dismissQuestion() },
+                send: { asked in
+                    Task {
+                        if await model.sendWhatsAppTemplate(template, variables: values, again: asked) {
+                            dismiss()
+                        }
+                    }
+                }
+            )
         } else {
             Button(InboxCopy.cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
@@ -133,7 +144,7 @@ struct WhatsAppTemplateSheet: View {
     }
 
     private func choose(_ template: WhatsAppTemplate) {
-        model.clearTemplateFailure()
+        model.startTemplateForm()
         values = Array(repeating: "", count: ThreadModel.templateVariableCount(template))
         chosen = template.id
     }

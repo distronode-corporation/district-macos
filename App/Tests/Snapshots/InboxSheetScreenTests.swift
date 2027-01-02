@@ -47,8 +47,7 @@ final class InboxSheetScreenTests: ScreenSnapshotCase {
                 }
             }
         }
-        // ⚠️ THE SEND REFUSED. The typed message lives in the sheet's own `@State`, out of a
-        // test's reach, so the box is empty under the failure the model keeps.
+        // ⚠️ THE SEND REFUSED, and the box emptied after it, as the picture was recorded.
         try await assertView(
             "failed-en",
             rules: Self.refusingWrites() + ScreenRules.loaded,
@@ -58,7 +57,11 @@ final class InboxSheetScreenTests: ScreenSnapshotCase {
                 if let contact = model.matches.first {
                     model.choose(contact)
                 }
-                _ = await model.send(body: "Your appointment is confirmed for Thursday.", subject: "Appointment")
+                model.subject = "Appointment"
+                model.messageText = "Your appointment is confirmed for Thursday."
+                _ = await model.send()
+                model.subject = ""
+                model.messageText = ""
             }
         }
     }

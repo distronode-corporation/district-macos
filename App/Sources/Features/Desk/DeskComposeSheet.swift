@@ -68,6 +68,13 @@ struct DeskComposeSheet: View {
                 text: Binding(get: { draft.subject }, set: { draft.subject = $0 }),
                 enabled: !model.creating
             )
+            if draft.subjectTooLong {
+                // ⚠️ WHY CREATE IS OFF.
+                Text(DeskCopy.subjectTooLong)
+                    .font(DistrictType.labelSmall)
+                    .foregroundStyle(colors.destructive)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             SettingsField(
                 label: DeskCopy.messageLabel,
                 text: Binding(get: { draft.message }, set: { draft.message = $0 }),

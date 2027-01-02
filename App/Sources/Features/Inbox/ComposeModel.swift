@@ -111,6 +111,24 @@ final class ComposeModel {
     /// "assume client". ``WorkspaceRole/fromWire(_:)`` fails closed.
     let canSend: Bool
 
+    /// ⛔ HERE AND NOT ON THE SHEET, so closing it to look at the conversation keeps it.
+    var messageText = "" {
+        didSet {
+            if isBlank(messageText) {
+                firstSend.end()
+            }
+            firstSend.changed(to: outgoingMessage)
+        }
+    }
+
+    var subject = "" {
+        didSet { firstSend.changed(to: outgoingMessage) }
+    }
+
+    /// This form's send whose answer has not come.
+    var firstSend = ComposerSend()
+
+    private let session: SessionNumber
     private let inbox: InboxRepository
     private let contactsRepository: ContactsRepository
     private let role: WorkspaceRole?
@@ -122,6 +140,7 @@ final class ComposeModel {
         self.workspaceId = workspaceId
         self.role = role
         canSend = WorkspaceRole.allowsMutation(role)
+        session = container.sessionNumber
         inbox = container.inbox
         contactsRepository = container.contacts
     }
@@ -144,14 +163,10 @@ final class ComposeModel {
     /// were the whole CRM.
     private(set) var contacts: [Contact] = []
 
-    /// Open the form: clear the last attempt, then read the first window of contacts.
+    /// Open the form, then read the first window of contacts.
     ///
-    /// ⛔ THE RESET IS HERE RATHER THAN IN THE SHEET'S OWN `@State`, BECAUSE THE MODEL
-    /// OUTLIVES THE SHEET. It is held at the inbox screen's scope so a presentation
-    /// cannot rebuild it mid-flight, which means a cancelled compose would otherwise
-    /// leave its recipient, its channel choice and its failure sentence sitting in a
-    /// form the operator reopened expecting a blank one. The typed MESSAGE lives on the
-    /// sheet and goes with it, which is the same split ``DeskComposeSheet`` uses.
+    /// ⛔ THE RESET IS HERE BECAUSE THE MODEL OUTLIVES THE SHEET. ⚠️ A MESSAGE STAYS UNTIL IT WAS
+    /// SENT OR ITS BOX EMPTIED, with its recipient and what its last send said.
     ///
     /// ⚠️ THE CONTACT WINDOW IS RE-READ ON EVERY OPEN RATHER THAN CACHED. It is one
     /// indexed page and a contact added since the last open, by this operator, on
@@ -163,10 +178,10 @@ final class ComposeModel {
     /// because a suggestion list could not load would be strictly worse than
     /// composing without suggestions.
     func prepare() async {
-        query = ""
-        recipient = nil
-        selectedChannel = 0
-        sendState = .idle
+        if isBlank(messageText) {
+            startNewMessage()
+            sendState = .idle
+        }
         contactsState = .loading
         let pager = contactsRepository.pager(workspaceId: workspaceId)
         switch await pager.loadNext(limit: Self.contactWindow) {
@@ -359,12 +374,12 @@ extension ComposeModel {
     /// `messages/send` guards on `!body` before it looks at anything else. And an email
     /// with no subject is refused for the reason ``requiresSubject`` gives: the server
     /// would accept it and substitute a literal, so nothing downstream can catch it.
-    func canSendNow(body: String, subject: String) -> Bool {
+    var canSendNow: Bool {
         guard canSend, target != nil else { return false }
         if case .sending = sendState {
             return false
         }
-        guard !isBlank(body) else { return false }
+        guard !isBlank(messageText) else { return false }
         guard requiresSubject else { return true }
         return !isBlank(subject)
     }
@@ -389,38 +404,55 @@ extension ComposeModel {
     /// - Returns: true when the message went out, whether or not a thread could be
     ///   resolved. ⚠️ The caller dismisses on true and reads ``landing`` for the route;
     ///   false is a real failure and the sheet stays up holding what was typed.
-    func send(body: String, subject: String) async -> Bool {
-        guard canSendNow(body: body, subject: subject), let target else { return false }
+    func send(again asked: SendAttempt? = nil) async -> Bool {
+        guard canSendNow, let target, let message = outgoingMessage,
+              let attempt = firstSend.start(message, session: session.value, again: asked) else { return false }
         sendState = .sending
 
-        let outcome = await inbox.send(
-            workspaceId: workspaceId,
-            target: target,
-            body: body,
-            // ⚠️ NEVER A BLANK STRING. `messages/send` reads
-            // `(typeof subject === "string" && subject.trim()) || "Message from District"`,
-            // so an empty subject and an absent one are the SAME thing to it, sending
-            // `""` would look like a fix and be none.
-            subject: requiresSubject && !isBlank(subject) ? subject : nil
-        )
+        guard let outcome = await session.during({
+            await SendKeyTransport.$key.withValue(attempt.key) {
+                await inbox.send(workspaceId: workspaceId, target: target, body: message.body, subject: message.subject)
+            }
+        }) else { return false }
         switch outcome {
-        case let .success(message):
-            sendState = await .sent(resolve(message.id))
+        case let .success(sent):
+            firstSend.succeeded(attempt)
+            guard let route = await session.during({ await resolve(sent.id) }) else { return false }
+            sendState = .sent(route)
+            if attempt.message.says(outgoingMessage) {
+                startNewMessage()
+            }
             return true
         case let .failure(error):
             // ⚠️ THE SERVER'S REFUSALS REACH THE OPERATOR VERBATIM, an unverified
             // sender, an exhausted A2P registration, the per-workspace cap. Each needs
             // a different action from them, and "could not send" throws all of it away.
-            sendState = .failed(FailureText.from(error))
+            sendState = .failed(FailureText.fromSend(error))
+            firstSend.failed(attempt, error, now: outgoingMessage)
             return false
         }
+    }
+
+    /// ⚠️ NEVER A BLANK SUBJECT: to `messages/send` it is the same as none.
+    private var outgoingMessage: OutgoingMessage? {
+        target.map {
+            let subject = requiresSubject && !isBlank(subject) ? subject : nil
+            return OutgoingMessage(channel: $0.channel, to: $0.to, body: messageText, subject: subject)
+        }
+    }
+
+    private func startNewMessage() {
+        messageText = ""
+        subject = ""
+        query = ""
+        clearRecipient()
     }
 
     /// Where the send landed, once it has.
     ///
     /// ⚠️ nil BOTH BEFORE A SEND AND AFTER ONE WHOSE RESOLVE FAILED, and the caller
     /// must not try to tell those apart from here: it dismisses on
-    /// ``send(body:subject:)``'s own answer and reads this only to decide whether there
+    /// ``send(again:)``'s own answer and reads this only to decide whether there
     /// is a thread to push.
     var landing: Route? {
         guard case let .sent(route) = sendState else { return nil }
@@ -437,7 +469,7 @@ extension ComposeModel {
     /// draft under something nothing can restore and open a thread beside the one the
     /// message is actually in.
     ///
-    /// ⚠️ nil IS SURVIVABLE AND IS NOT REPORTED AS AN ERROR. See ``send(body:subject:)``.
+    /// ⚠️ nil IS SURVIVABLE AND IS NOT REPORTED AS AN ERROR. See ``send(again:)``.
     private func resolve(_ messageId: String) async -> Route? {
         guard case let .success(resolved) = await inbox.messageThread(
             workspaceId: workspaceId,

@@ -17,7 +17,7 @@ history below. App Store Connect takes no release notes for a platform's first v
 
 ## [Unreleased]
 
-What main holds since 3.3.0, in detail. When a version is released, its `## [x.y]` section
+What main holds since 3.4.1, in detail. When a version is released, its `## [x.y]` section
 is the App Store What's New, which the release lane sends verbatim, and these entries move
 to a `## x.y in detail` section under it, as earlier releases' entries have.
 
@@ -27,6 +27,126 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
   equals the trunk prefix (Russia's `800 555 35 35` typed without its `8`). Only Belarus, the UK
   and Lithuania check a prefix against libphonenumber's number patterns; modelling every
   country's pattern is left out. The line under the field shows the whole number before Call.
+
+## [3.4.1] - 2027-01-02
+
+Fixes for messages, bookings, phone numbers, Desk, contacts and calls.
+
+- Inbox: a message you send again because no answer came goes out only once. If it may already
+  have been sent, the app says so and asks before it sends another.
+- Inbox: closing the new message form keeps what you wrote.
+- Desk: a reply or a new ticket that you send again after a failure is recognized as the same
+  one, so it is not posted twice. What you wrote stays until it is saved.
+- Desk: a ticket's subject can have up to 200 characters, and the form says so when it is
+  longer.
+- Contacts: renaming a contact changes only its name and keeps what was changed on the web in
+  the meantime.
+- A call keeps ringing, and a call you are answering goes on, when the app could not check your
+  sign-in for a moment.
+- Rescheduling a booking always shows the free times of the day you picked. Picking a second day
+  quickly could show the first day's times, and the booking then moved to that day.
+- Working hours: when your hours cannot be loaded, the app says so and offers Try again. It no
+  longer shows an empty week that you could save.
+- Phone numbers: the result of an action shows only on the number it belongs to, and a number
+  you released leaves the list.
+- The persona preview asks for your microphone before the call starts, so a first preview
+  answers with your business's hours and services. A preview you close while it is starting
+  stays closed.
+- Calls reconnect sooner after your network drops.
+
+If you come from 3.3.0, this version also brings what 3.4.0 added: setup, two-step verification
+and account deletion in the app, and more fixes.
+
+## 3.4.1 in detail
+
+What 3.4.1 shipped, for this repository. Not release notes: the lane reads only the
+`[3.4.1]` section above, and the Mac App Store takes `release-notes/<locale>/3.4.1-mas.txt`:
+3.4.0 was there and was never a direct download.
+
+### Changed
+
+- LiveKit `exactVersion` 2.21.0 (from 2.17.0), the same pin as district-ios (#174). It brings
+  WebRTC 150.7871.10 and moves LiveKit's FFI binary to `livekit-ffi-xcframework` 0.13.4. The API
+  this app calls is unchanged; the room now opens one peer connection by default (falling back
+  to two), reconnects sooner after a network loss, and fixes data messages lost at join. Rooms
+  already used `encryptionOptions`, so nothing changes in how they are encrypted.
+- DistrictCore `exactVersion` 9.3.1 (from 9.0.1). A sign-out after a refused token store write
+  revokes the live session instead of the spent one on disk, and a login over such a session
+  revokes it; the contract fixtures add the Claudia voice option; the server's error messages
+  add 33, in English and French: 24 for hosted mail, one for a sending domain set up for hosted
+  mail, four for a carrier registration, and four more, and three say what to do next; in French,
+  a workflow step that was not sent because of the do-not-contact list says so in a full sentence;
+  a list that asks for more rows twice at the same moment no longer skips a page; a telemetry
+  socket that breaks is closed before the connection tries again; a path id that is exactly `.`
+  or `..` is refused before any request is sent;
+  swift-crypto 5.4.0 (from 5.1.2) comes through the core's exact pin. swift-asn1 stays 1.7.3,
+  which 9.3.1's `Package.resolved` records too. After an account deletion the app now clears the session
+  with the core's local-only `forgetDeletedAccount()`, which sends no revoke and leaves an
+  earlier sign-out's pending revoke in place, instead of `forget()`.
+  With 9.2.2, a token request or a login waits for a core sign-out that has started. If the
+  app ends after that sign-out recorded its revoke, the next launch removes the old session
+  from the device, keeps the recorded revoke, and retries it. A quit during
+  a sign-out can take up to 5 seconds.
+
+### Fixed
+
+- Inbox: a reply, a new message and a WhatsApp template carry an idempotency key, and the same message
+  sent again after a lost answer carries the same one, so the service answers with the first. Other
+  words, an emptied box and whatever follows a send that succeeded get a new key. When the service
+  cannot tell whether a message went out, the screen says so and reads the conversation again, and
+  only "Send again" makes a new message. An answer clears the box only while it still holds what went
+  out, and one that comes after a sign-out changes nothing. Closing the new message form keeps what is
+  in it (#233). Until DistrictCore's send requests take the key, the app adds it on the way out.
+- Desk: a ticket or a reply is done only when the answer carries the saved one; until then the words
+  and their key stay. Create is off for a subject over 200 characters, counted as the service counts
+  them, and the form says so (#233).
+- Contacts: a rename sends the contact's id, the workspace and the new name, and no other field (#233).
+- Persona preview: a join that finishes after the sheet was closed leaves the room (#233).
+- Persona preview: the microphone permission is asked for before the preview call is set up. On a
+  first preview, a slow answer to the prompt could let the assistant leave the call before the
+  person joined, and it then answered without the business's hours and services. A preview closed
+  while it is still starting now stays closed (district-ios#205).
+- Working hours: when the hours cannot be read, the editor says so and offers Try again. It used
+  to show every day as not bookable with Save enabled, so a save could add hours the scheduler
+  already had. The same holds when a save partly lands and the read after it fails (#216).
+- Phone numbers: each number's actions report only their own result. A release whose answer was
+  lost used to disable Release and Reapply on every number and show its error under all of them.
+  A released number now leaves the list, and cannot be released a second time (#217).
+- A call keeps ringing, and a call being answered goes on, when the app could not check the
+  sign-in for a moment (a Mac that has just started, or too many checks at once). Only a session
+  that has ended stops one, as on the iPhone.
+- Reschedule a booking: the times on screen are always the picked day's. Picking a second day before
+  the first one's times had arrived could leave the first day's times under it, and choosing one
+  moved the booking to that day (#214).
+- Desk: a reply or a new ticket sent again after a failure keeps its idempotency key, so the
+  service can recognise one whose answer was lost and not post or open it twice. Changed
+  text gets a new key, and so does a ticket written after the new-ticket form was closed,
+  unless it repeats one that was still being sent then (fixes #218).
+
+## [3.4.0] - 2026-12-10
+
+- Finish setting up opens the setup steps in the app: find your business, choose your
+  receptionist's name, greeting and voice, add what callers should know, and choose how calls
+  are answered.
+- Turn two-step verification on or off from Account, with an authenticator app and recovery
+  codes.
+- Delete your account from Account. The app first says what is deleted and what is kept, then
+  you sign in again and type your email address to confirm.
+- Signing in again while the app refreshes your session no longer loses the new sign-in. If a
+  request was running at that moment, the app asks you to try again.
+- A conversation opens at its newest message.
+- A new workspace's Analytics says there were no calls instead of drawing an empty chart.
+- HQ shows bold, italics and code in its replies instead of asterisks.
+- In French, the reschedule calendar's month and day names are in French. In English, the
+  usage month shows its name instead of numbers, and minutes are grouped.
+- Smaller fixes: leaving a meeting room while it is still connecting stops the join, each
+  warning after releasing a number is on its own line, every setup step opens at its top,
+  and the call note box and the authenticator code field keep a steady height.
+
+## 3.4.0 in detail
+
+What 3.4.0 shipped, for this repository. Not release notes: the lane reads only the
+`[3.4.0]` section above.
 
 ### Added
 
@@ -138,38 +258,12 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
   screen; this one does not, so `AppLinkRouting.outcome(for:)` keeps sending it to the browser,
   as before (`test_MAC_STUDIOLINK_05`).
 - Sparkle 2.10.1 (from 2.10.0) in the direct download (#194).
-- LiveKit `exactVersion` 2.21.0 (from 2.17.0), the same pin as district-ios (#174). It brings
-  WebRTC 150.7871.10 and moves LiveKit's FFI binary to `livekit-ffi-xcframework` 0.13.4. The API
-  this app calls is unchanged; the room now opens one peer connection by default (falling back
-  to two), reconnects sooner after a network loss, and fixes data messages lost at join. Rooms
-  already used `encryptionOptions`, so nothing changes in how they are encrypted.
-- DistrictCore `exactVersion` 9.2.2 (from 9.0.1). A sign-out after a refused token store write
-  revokes the live session instead of the spent one on disk, and a login over such a session
-  revokes it; the contract fixtures add the Claudia voice option; the server's error messages
-  add six, five for hosted mail and one for a sending domain set up for hosted mail, in English
-  and French; a path id that is exactly `.` or `..` is refused before any request is sent;
-  swift-crypto 5.2.0 (from 5.1.2) comes through the core's exact pin. swift-asn1 stays 1.7.3, which 9.2.2's
-  `Package.resolved` records too. After an account deletion the app now clears the session
-  with the core's local-only `forgetDeletedAccount()`, which sends no revoke and leaves an
-  earlier sign-out's pending revoke in place, instead of `forget()`.
-  With 9.2.2, a token request or a login waits for a core sign-out that has started. If the
-  app ends after that sign-out recorded its revoke, the next launch removes the old session
-  from the device, keeps the recorded revoke, and retries it. A quit during
-  a sign-out can take up to 5 seconds.
 
 ### Fixed
-
-- Persona preview: the microphone permission is asked for before the preview call is set up. On a
-  first preview, a slow answer to the prompt could let the assistant leave the call before the
-  person joined, and it then answered without the business's hours and services. A preview closed
-  while it is still starting now stays closed (district-ios#205).
 
 From [#129](https://github.com/distronode-corporation/district-macos/issues/129):
 
 - Phone numbers: a release's warnings each sit on their own line under the eyebrow (#143).
-- Reschedule a booking: the times on screen are always the picked day's. Picking a second day before
-  the first one's times had arrived could leave the first day's times under it, and choosing one
-  moved the booking to that day (#214).
 - Reschedule: in French, the calendar's month and day names are in French, whatever the Mac's
   region format (#138, merged in #155).
 - Analytics and billing: in English, the usage month is written out ("Aug 2026", not
@@ -187,30 +281,6 @@ From [#129](https://github.com/distronode-corporation/district-macos/issues/129)
   (#181, fixes #164).
 - Fields: the supervise note box and the authenticator code field hold the taller line
   height, so they draw the same on every run (#200, fixes #149 and #193).
-- Desk: a reply or a new ticket sent again after a failure keeps its idempotency key, so the
-  service can recognise one whose answer was lost and not post or open it twice. Changed
-  text gets a new key, and so does a ticket written after the new-ticket form was closed,
-  unless it repeats one that was still being sent then (fixes #218).
-
-## [3.4.0] - 2026-12-10
-
-- Finish setting up opens the setup steps in the app: find your business, choose your
-  receptionist's name, greeting and voice, add what callers should know, and choose how calls
-  are answered.
-- Turn two-step verification on or off from Account, with an authenticator app and recovery
-  codes.
-- Delete your account from Account. The app first says what is deleted and what is kept, then
-  you sign in again and type your email address to confirm.
-- Signing in again while the app refreshes your session no longer loses the new sign-in. If a
-  request was running at that moment, the app asks you to try again.
-- A conversation opens at its newest message.
-- A new workspace's Analytics says there were no calls instead of drawing an empty chart.
-- HQ shows bold, italics and code in its replies instead of asterisks.
-- In French, the reschedule calendar's month and day names are in French. In English, the
-  usage month shows its name instead of numbers, and minutes are grouped.
-- Smaller fixes: leaving a meeting room while it is still connecting stops the join, each
-  warning after releasing a number is on its own line, every setup step opens at its top,
-  and the call note box and the authenticator code field keep a steady height.
 
 ## [3.3.0] - 2026-11-06
 

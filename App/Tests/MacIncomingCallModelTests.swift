@@ -252,6 +252,41 @@ final class MacIncomingCallModelTests: XCTestCase {
         XCTAssertFalse(calls.hasLiveCall)
     }
 
+    /// ⛔ "COULD NOT CHECK" IS NOT "SIGNED OUT": the ring stands, and the next call rings too.
+    func test_MAC_INCOMING_07d_aRingAndTheNextOneOutlastACheckThatCouldNotBeMade() async {
+        let model = makeModel()
+        await ring(model)
+
+        model.sessionChanged(.unavailable("Try again."))
+        await settle()
+        XCTAssertTrue(model.isRinging)
+        XCTAssertTrue(calls.hasLiveCall)
+
+        model.ringStopped(workspaceId: "ws_1", callId: "call_1", reason: .callEnded)
+        await waitUntil { model.state.phase.isEnded && !self.calls.hasLiveCall }
+        await ring(model, callId: "call_2")
+        XCTAssertEqual(presenter.started, ["call_1", "call_2"])
+    }
+
+    /// ⛔ NOR DOES IT END A CALL BEING ANSWERED: an Answer in Notification Center opens the app, and
+    /// the launch's own check can fail while the answer is on its way. Its reply decides, not the check.
+    func test_MAC_INCOMING_07e_anAnswerOutlastsACheckThatCouldNotBeMade() async {
+        let model = makeModel()
+        let release = transport.hold(pathSuffix: "/answer")
+        model.sessionChanged(.checking)
+        model.notificationAnswered(workspaceId: "ws_1", callId: "call_9")
+        await waitUntil { self.answerRequests.count == 1 }
+
+        model.sessionChanged(.unavailable("Try again."))
+        await settle()
+        XCTAssertEqual(model.state.phase, .answering)
+
+        release()
+        await waitUntil { model.state.phase.isEnded }
+        XCTAssertEqual(model.state.phase, .ended(.callerCancelled))
+        XCTAssertEqual(answerRequests.count, 1)
+    }
+
     /// ⛔ A RING THAT TIMES OUT OR THE CALL ENDS SENDS NOTHING EITHER.
     func test_MAC_INCOMING_07c_aRingNobodyDeclinedSendsNothing() async {
         for reason in [DesktopRingEnd.timedOut, .callEnded, .cancelled(.declined)] {

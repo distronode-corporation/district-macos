@@ -1,3 +1,4 @@
+import DistrictAuthCore
 import DistrictData
 @testable import DistrictMac
 import DistrictModel
@@ -133,6 +134,39 @@ final class ParityGate: @unchecked Sendable {
 enum ParityFixtures {
     static func client(_ transport: ParityTransport) -> ApiClient {
         ApiClient(baseURL: ApiClient.productionBaseURL, transport: transport, accessToken: { "session-token" })
+    }
+
+    /// The app's own object graph, signed in, over `transport`: for what a request carries once
+    /// the app has built it.
+    @MainActor
+    static func container(
+        _ transport: ParityTransport,
+        microphone: FakeMicrophoneAccess = FakeMicrophoneAccess(status: .denied)
+    ) async -> AppContainer {
+        let container = AppContainer(
+            baseURL: URL(string: "https://api.invalid")!,
+            microphone: microphone,
+            transport: transport,
+            tokenStore: InMemoryTokenStore()
+        )
+        await signIn(container)
+        return container
+    }
+
+    /// Adopt a fresh session, as a completed sign-in does.
+    @MainActor
+    static func signIn(_ container: AppContainer) async {
+        let hour: Int64 = 3_600_000
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        await container.coordinator.adopt(
+            NativeTokens(
+                accessToken: "access",
+                accessTokenExpiresAt: now + hour,
+                refreshToken: "refresh",
+                refreshTokenExpiresAt: now + 24 * hour
+            ),
+            deviceId: container.deviceId
+        )
     }
 
     static func inbox(_ transport: ParityTransport) -> InboxRepository {

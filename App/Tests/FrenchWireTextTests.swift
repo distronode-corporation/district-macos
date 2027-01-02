@@ -91,7 +91,14 @@ final class FrenchWireTextTests: XCTestCase {
             WorkflowActionReason.label("dnc: +14165550100 is on the list"),
             "dnc: +14165550100 is on the list"
         )
-        XCTAssertEqual(french { WorkflowActionReason.label("dnc: +14165550100 is on the list") }, "Liste d'exclusion")
+        XCTAssertEqual(
+            french { WorkflowActionReason.label("dnc: +14165550100 is on the list") },
+            "Non envoyé\u{00A0}: cette personne est sur la liste d'exclusion"
+        )
+        XCTAssertEqual(
+            french { WorkflowActionReason.label("opt-out-check-failed: the list could not be read") },
+            "Courriel non envoyé\u{00A0}: la liste d'exclusion n'a pas pu être vérifiée"
+        )
         XCTAssertEqual(french { WorkflowActionReason.label("http-503: upstream down") }, "HTTP 503")
         XCTAssertEqual(french { WorkflowActionReason.label("something-new") }, "Autre")
     }
