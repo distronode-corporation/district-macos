@@ -143,13 +143,17 @@ to a `## x.y in detail` section under it, as earlier releases' entries have.
   this app calls is unchanged; the room now opens one peer connection by default (falling back
   to two), reconnects sooner after a network loss, and fixes data messages lost at join. Rooms
   already used `encryptionOptions`, so nothing changes in how they are encrypted.
-- DistrictCore `exactVersion` 9.2.2 (from 9.0.1). A sign-out after a refused token store write
+- DistrictCore `exactVersion` 9.3.1 (from 9.0.1). A sign-out after a refused token store write
   revokes the live session instead of the spent one on disk, and a login over such a session
   revokes it; the contract fixtures add the Claudia voice option; the server's error messages
-  add six, five for hosted mail and one for a sending domain set up for hosted mail, in English
-  and French; a path id that is exactly `.` or `..` is refused before any request is sent;
-  swift-crypto 5.2.0 (from 5.1.2) comes through the core's exact pin. swift-asn1 stays 1.7.3, which 9.2.2's
-  `Package.resolved` records too. After an account deletion the app now clears the session
+  add 33, in English and French: 24 for hosted mail, one for a sending domain set up for hosted
+  mail, four for a carrier registration, and four more, and three say what to do next; in French,
+  a workflow step that was not sent because of the do-not-contact list says so in a full sentence;
+  a list that asks for more rows twice at the same moment no longer skips a page; a telemetry
+  socket that breaks is closed before the connection tries again; a path id that is exactly `.`
+  or `..` is refused before any request is sent;
+  swift-crypto 5.4.0 (from 5.1.2) comes through the core's exact pin. swift-asn1 stays 1.7.3,
+  which 9.3.1's `Package.resolved` records too. After an account deletion the app now clears the session
   with the core's local-only `forgetDeletedAccount()`, which sends no revoke and leaves an
   earlier sign-out's pending revoke in place, instead of `forget()`.
   With 9.2.2, a token request or a login waits for a core sign-out that has started. If the
